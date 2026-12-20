@@ -6,3 +6,4 @@ node_modules/
 Thumbs.db
 
 # Tokens live OUTSIDE this repo: %USERPROFILE%\.supabase-coinswap-tokens.txt
+.tools/
