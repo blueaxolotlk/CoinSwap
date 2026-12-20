@@ -1,0 +1,77 @@
+// Coin Swap entry point: bootstrap, auth gate, hash routing.
+// Classic-script build (works from file:// and http://).
+// Page modules register themselves into window.CSPages (see index.html load order).
+
+initTheme();
+
+const PAGES = {
+  '/': 'dashboard',
+  '/games': 'games',
+  '/shop': 'shop',
+  '/marketplace': 'marketplace',
+  '/inventory': 'inventory',
+  '/achievements': 'achievements',
+  '/friends': 'friends',
+  '/chat': 'chat',
+  '/leaderboards': 'leaderboards',
+  '/notifications': 'notifications',
+  '/profile': 'profile',
+  '/admin': 'admin',
+};
+
+let shellRendered = false;
+
+async function handleRoute() {
+  const appEl = document.getElementById('app');
+  const session = getSessionUser();
+
+  // Not logged in -> auth page
+  if (!session) {
+    shellRendered = false;
+    appEl.innerHTML = '';
+    await CSPages.auth(appEl);
+    return;
+  }
+
+  // Logged in -> shell (once)
+  if (!shellRendered || !document.getElementById('app-shell')) {
+    await renderShell(appEl);
+    shellRendered = true;
+  }
+
+  buildNavForRoute();
+  updateCoins();
+
+  const content = document.getElementById('content');
+  const hash = location.hash.slice(1) || '/';
+  const name = PAGES[hash] || 'dashboard';
+  const page = CSPages[name];
+  if (!page) {
+    content.innerHTML = `<div class="error-page"><h1>Page not found</h1></div>`;
+    return;
+  }
+  content.innerHTML = '<div class="loading-skeleton"></div>';
+  try {
+    content.innerHTML = '';
+    await page(content);
+    content.classList.remove('page-enter');
+    void content.offsetWidth;
+    content.classList.add('page-enter');
+    buildNavForRoute(); // refresh unread badges etc.
+  } catch (e) {
+    console.error('Page load failed:', e);
+    content.innerHTML = `<div class="error-page"><h1>Page failed to load</h1><p class="muted">${e.message}</p></div>`;
+  }
+}
+
+// Re-sync cloud state (profile/inventory/notifications) shortly after boot
+(async () => {
+  try {
+    if (window.Cloud && await Cloud.active()) {
+      await Cloud.pull();
+      window.dispatchEvent(new Event('coinswap:refresh'));
+    }
+  } catch (e) { /* offline: local cache already loaded */ }
+})();window.addEventListener('hashchange', handleRoute);
+window.addEventListener('coinswap:refresh', handleRoute);
+handleRoute();

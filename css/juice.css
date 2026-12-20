@@ -1,0 +1,207 @@
+
+/* ============================================================
+   JUICE LAYER — ambiance, shine, motion (polish pass)
+   ============================================================ */
+
+/* ambient background: drifting gold & mint orbs */
+body::before, body::after {
+  content: ''; position: fixed; border-radius: 50%;
+  pointer-events: none; z-index: 0; filter: blur(90px); opacity: .5;
+}
+body::before {
+  width: 46vw; height: 46vw; top: -18vw; right: -12vw;
+  background: radial-gradient(circle, rgba(242,182,60,.14), transparent 65%);
+  animation: orbDrift 26s ease-in-out infinite alternate;
+}
+body::after {
+  width: 38vw; height: 38vw; bottom: -14vw; left: -10vw;
+  background: radial-gradient(circle, rgba(52,224,161,.09), transparent 65%);
+  animation: orbDrift 34s ease-in-out infinite alternate-reverse;
+}
+@keyframes orbDrift {
+  from { transform: translate(0, 0) scale(1); }
+  to   { transform: translate(-4vw, 5vh) scale(1.12); }
+}
+.app-shell, .auth-wrap, .splash-screen { position: relative; z-index: 1; }
+
+/* page transitions */
+#content.page-enter > * { animation: pageIn .32s cubic-bezier(.2,.7,.3,1) both; }
+#content.page-enter > *:nth-child(2) { animation-delay: .04s; }
+#content.page-enter > *:nth-child(3) { animation-delay: .08s; }
+@keyframes pageIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* coin chip: gold pill with shine sweep */
+.coin-chip {
+  position: relative; overflow: hidden;
+  background: linear-gradient(145deg, #2c2310, #191307 70%) !important;
+  border: 1px solid rgba(242,182,60,.45) !important;
+  box-shadow: inset 0 1px 0 rgba(255,220,130,.18), 0 0 18px rgba(242,182,60,.14);
+}
+.coin-chip::after {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(115deg, transparent 30%, rgba(255,230,150,.25) 48%, transparent 62%);
+  transform: translateX(-120%);
+  animation: chipShine 5.5s ease-in-out infinite;
+}
+@keyframes chipShine { 0%, 55% { transform: translateX(-120%); } 75%, 100% { transform: translateX(120%); } }
+.coin-chip.bump { animation: chipBump .5s cubic-bezier(.3,1.6,.5,1) !important; }
+@keyframes chipBump { 0% { transform: scale(1); } 35% { transform: scale(1.18); } 100% { transform: scale(1); } }
+
+/* floating +/- deltas */
+.fx-delta {
+  position: fixed; z-index: 9999; pointer-events: none;
+  font-family: var(--font-display); font-weight: 700; font-size: 1rem;
+  transform: translateX(-50%);
+  animation: deltaRise 1.5s cubic-bezier(.2,.6,.4,1) forwards;
+  text-shadow: 0 2px 12px rgba(0,0,0,.5);
+}
+.fx-delta.gain { color: var(--mint); }
+.fx-delta.loss { color: var(--danger); }
+@keyframes deltaRise {
+  0%   { opacity: 0; transform: translate(-50%, 8px) scale(.8); }
+  15%  { opacity: 1; transform: translate(-50%, 0) scale(1.1); }
+  100% { opacity: 0; transform: translate(-50%, -46px) scale(1); }
+}
+
+/* confetti + flash */
+.fx-confetti {
+  position: fixed; z-index: 9998; pointer-events: none; top: 0;
+  animation: confettiFall linear forwards;
+}
+@keyframes confettiFall {
+  0%   { opacity: 1; transform: translate(0, 0) rotate(0deg); }
+  100% { opacity: .9; transform: translate(var(--fx-drift), var(--fx-fall)) rotate(var(--fx-rot)); }
+}
+.fx-flash {
+  position: fixed; inset: 0; z-index: 9997; pointer-events: none;
+  animation: flashFade .9s ease forwards;
+}
+@keyframes flashFade { 0% { opacity: 0; } 18% { opacity: 1; } 100% { opacity: 0; } }
+
+/* cards: lift + gold glow on hover */
+.card { transition: transform var(--transition), box-shadow var(--transition), border-color var(--transition); }
+.card.hoverable:hover, .game-card:hover, .shop-card:hover {
+  transform: translateY(-4px);
+  border-color: rgba(242,182,60,.35);
+  box-shadow: 0 14px 38px rgba(0,0,0,.5), 0 0 0 1px rgba(242,182,60,.18), 0 0 30px rgba(242,182,60,.08);
+}
+
+/* buttons: gradient + glow + press */
+.btn { transition: transform var(--transition), box-shadow var(--transition), background var(--transition), border-color var(--transition); }
+.btn.primary {
+  background: linear-gradient(160deg, #ffd257, #f2b63c 55%, #d99a20) !important;
+  color: var(--accent-ink) !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 4px 18px rgba(242,182,60,.22);
+  border: none !important;
+}
+.btn.primary:hover { box-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 6px 26px rgba(242,182,60,.38); transform: translateY(-1px); }
+.btn:active { transform: translateY(1px) scale(.98); }
+
+/* sidebar: active glow + hover slide */
+.side-nav a { position: relative; transition: padding-left var(--transition), background var(--transition); }
+.side-nav a:hover { padding-left: .95rem; }
+.side-nav a::before {
+  content: ''; position: absolute; left: 0; top: 50%; transform: translateY(-50%) scaleY(0);
+  width: 3px; height: 60%; border-radius: 3px; background: var(--accent);
+  transition: transform var(--transition);
+}
+.side-nav a.active::before { transform: translateY(-50%) scaleY(1); box-shadow: 0 0 12px rgba(242,182,60,.6); }
+.side-nav a.active {
+  background: linear-gradient(90deg, rgba(242,182,60,.14), rgba(242,182,60,.02));
+  border-color: rgba(242,182,60,.28) !important;
+}
+
+/* nav badge pulse */
+.nav-badge, .badge.dot-badge { animation: badgePulse 2s ease-in-out infinite; }
+@keyframes badgePulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(242,182,60,.5); }
+  50%      { box-shadow: 0 0 0 6px rgba(242,182,60,0); }
+}
+
+/* chat bubbles */
+.chat-msg {
+  background: var(--bg-3); border: 1px solid var(--border);
+  border-radius: 14px 14px 14px 4px; padding: .55rem .8rem;
+  margin-bottom: .55rem; animation: msgIn .25s ease both;
+  max-width: 82%;
+}
+.chat-msg.mine {
+  margin-left: auto;
+  border-radius: 14px 14px 4px 14px;
+  background: linear-gradient(160deg, rgba(242,182,60,.16), rgba(242,182,60,.07));
+  border-color: rgba(242,182,60,.3);
+}
+@keyframes msgIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+/* empty states: floating glyph */
+.empty-state {
+  display: flex; flex-direction: column; align-items: center; gap: .7rem;
+  padding: 2.2rem 1rem !important; text-align: center;
+}
+.empty-state::before {
+  content: '◇'; display: block; width: 58px; height: 58px; line-height: 56px;
+  border: 1.5px dashed var(--border-hi); border-radius: 50%;
+  color: var(--faint); font-size: 1.3rem;
+  animation: floatIdle 3.4s ease-in-out infinite;
+}
+@keyframes floatIdle { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-7px); } }
+
+/* toasts: slide-in + progress bar */
+.toast { position: relative; overflow: hidden; animation: toastIn .32s cubic-bezier(.2,.9,.3,1.2) both; }
+.toast::after {
+  content: ''; position: absolute; left: 0; bottom: 0; height: 3px; width: 100%;
+  background: linear-gradient(90deg, var(--accent), var(--mint));
+  animation: toastBar 4s linear forwards; opacity: .8;
+}
+@keyframes toastIn { from { opacity: 0; transform: translateY(-14px) scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes toastBar { from { width: 100%; } to { width: 0%; } }
+.toast.success { border-color: rgba(52,224,161,.5) !important; box-shadow: 0 10px 40px rgba(52,224,161,.18); }
+
+/* player card: sheen sweep + avatar ring */
+.player-card { position: relative; overflow: hidden; }
+.player-card::before {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(115deg, transparent 42%, rgba(255,225,140,.07) 50%, transparent 58%);
+  transform: translateX(-100%);
+  animation: playerSheen 7s ease-in-out infinite;
+}
+@keyframes playerSheen { 0%, 60% { transform: translateX(-100%); } 85%, 100% { transform: translateX(100%); } }
+.player-card .av-fallback {
+  box-shadow: 0 0 0 2px rgba(242,182,60,.5), 0 0 0 5px rgba(242,182,60,.12), 0 8px 24px rgba(0,0,0,.4);
+}
+
+/* XP bar shimmer */
+.xp-bar-fill::after, .progress-bar > div::after {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,.35), transparent);
+  transform: translateX(-100%);
+  animation: xpShimmer 2.6s ease-in-out infinite;
+}
+@keyframes xpShimmer { 0% { transform: translateX(-100%); } 60%, 100% { transform: translateX(100%); } }
+.xp-bar-fill, .progress-bar > div { position: relative; overflow: hidden; }
+
+/* daily reward: attention glow */
+.btn.pulse-ready, #daily-btn { animation: rewardGlow 2.2s ease-in-out infinite; }
+@keyframes rewardGlow {
+  0%, 100% { box-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 0 0 1px rgba(242,182,60,.4), 0 0 16px rgba(242,182,60,.25); }
+  50%      { box-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 0 0 1px rgba(242,182,60,.6), 0 0 34px rgba(242,182,60,.45); }
+}
+
+/* scrollbars */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: var(--bg); }
+::-webkit-scrollbar-thumb { background: var(--border-hi); border-radius: 8px; border: 2px solid var(--bg); }
+::-webkit-scrollbar-thumb:hover { background: var(--faint); }
+
+/* reduced motion: kill the party */
+@media (prefers-reduced-motion: reduce) {
+  body::before, body::after, .coin-chip::after, .fx-confetti, .fx-flash, .fx-delta,
+  .player-card::before, .xp-bar-fill::after, .progress-bar > div::after,
+  .btn.pulse-ready, #daily-btn, .nav-badge, .badge.dot-badge, .empty-state::before,
+  #content.page-enter > * {
+    animation: none !important;
+  }
+}

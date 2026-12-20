@@ -1,0 +1,8 @@
+# Never commit secrets or local artifacts
+*.sql.bak
+.dev-server.log
+node_modules/
+.DS_Store
+Thumbs.db
+
+# Tokens live OUTSIDE this repo: %USERPROFILE%\.supabase-coinswap-tokens.txt

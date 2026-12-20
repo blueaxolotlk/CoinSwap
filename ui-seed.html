@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="UTF-8"><title>uitest</title></head>
+<body>
+<pre id="results">starting…</pre>
+<!-- Load the app libraries, then seed a session and hand off to the real app. -->
+<script src="js/lib/theme.js"></script>
+<script src="js/lib/config.js"></script>
+<script src="js/lib/data.js"></script>
+<script src="js/lib/economy.js"></script>
+<script src="js/lib/session.js"></script>
+<script src="js/lib/modal.js"></script>
+<script src="js/lib/api.js"></script>
+<script>
+  var seedOut = document.getElementById('results');
+  try {
+    var theme = new URLSearchParams(location.search).get('t');
+    if (theme) localStorage.setItem('coinswap.theme', theme);
+    var p = D.getProfileByUsername('RouteTester');
+    if (!p) {
+      var res = D.createUser({ email: 'routetester@coinswap.local', password: 'routepass123', username: 'RouteTester' });
+      p = D.getProfileByUser(res.id);
+    }
+    if (!p) throw new Error('route-test profile missing');
+    setSessionUser({ id: p.user_id, email: 'routetester@coinswap.local', username: p.username });
+    var route = new URLSearchParams(location.search).get('r') || '/';
+    seedOut.textContent = 'session seeded for ' + p.username + ' -> ' + route;
+    location.href = './index.html#' + route;
+  } catch (e) {
+    seedOut.textContent = 'SEED ERROR: ' + e.message;
+    document.title = 'UI_SEED_FAILED';
+  }
+</script>
+</body>
+</html>

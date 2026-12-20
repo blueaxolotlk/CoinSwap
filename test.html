@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="UTF-8"><title>tests</title></head>
+<body>
+<pre id="results">running…</pre>
+<script>
+  window.onerror = function (msg, src, line) {
+    var el = document.getElementById('results');
+    el.textContent += '\nJS ERROR: ' + msg + ' @' + line;
+    document.title = 'TESTS_ERRORED';
+  };
+  // Fresh storage for deterministic tests, then reload once.
+  if (!sessionStorage.getItem('cs-test-fresh')) {
+    sessionStorage.setItem('cs-test-fresh', '1');
+    localStorage.clear();
+    location.reload();
+  }
+</script>
+<script src="js/lib/theme.js"></script>
+<script src="js/lib/icons.js"></script>
+<script src="js/lib/config.js"></script>
+<script src="js/lib/games.js"></script>
+<script src="js/lib/data.js"></script>
+<script src="js/lib/cloud.js"></script>
+<script src="js/lib/economy.js"></script>
+<script src="js/lib/session.js"></script>
+<script src="js/lib/modal.js"></script>
+<script src="js/lib/fx.js"></script>
+<script src="js/lib/api.js"></script>
+<script src="test-harness.js"></script>
+</body>
+</html>
