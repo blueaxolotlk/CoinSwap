@@ -437,6 +437,27 @@ window.Cloud = {
     return { ok: true };
   },
 
+  // ---------- game progress saves ----------
+  async saveGameProgress(gameId, data) {
+    try {
+      const sb = await this.sb();
+      const pid = await this.profileId();
+      if (!sb || !pid) return { error: 'not signed in' };
+      const { error } = await sb.rpc('app_game_save', { p_game_id: String(gameId).slice(0, 60), p_data: data || {} });
+      if (error) return { error: error.message };
+      return { ok: true };
+    } catch (e) { return { error: e.message }; }
+  },
+  async loadGameProgress(gameId) {
+    try {
+      const sb = await this.sb();
+      const pid = await this.profileId();
+      if (!sb || !pid) return null;
+      const { data } = await sb.from('game_saves').select('save_data').eq('game_id', String(gameId).slice(0, 60)).maybeSingle();
+      return data ? data.save_data : null;
+    } catch (e) { return null; }
+  },
+
   // ---------- profile card (popup) ----------
   async profileCard(username) {
     const sb = await this.sb();

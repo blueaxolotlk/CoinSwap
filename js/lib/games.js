@@ -73,9 +73,38 @@ window.gameEffective = function () {
 // Everything is validated, clamped, credited and LOGGED server-side.
 // ============================================================
 (function () {
+  // per-game save debounce: one write per 20 s max, plus a final flush
+  const lastSaveAt = {};
+  let activeGameFrame = null;
+
   window.addEventListener('message', (ev) => {
     const d = ev.data;
     if (!d || typeof d !== 'object' || typeof d.type !== 'string') return;
+    const src = ev.source;
+    if (d.type === 'coinswap:save') {
+      // game progress persistence: { gameId, data } — debounced
+      const session = getSessionUser();
+      if (!session || !window.Cloud) return;
+      const now = Date.now();
+      if (lastSaveAt[d.gameId] && now - lastSaveAt[d.gameId] < 20000) return; // debounce
+      lastSaveAt[d.gameId] = now;
+      Cloud.saveGameProgress(d.gameId, d.data == null ? {} : d.data)
+        .then(r => {
+          if (r && r.error) console.warn('bridge save:', r.error);
+          else if (src) src.postMessage({ type: 'coinswap:saved', gameId: d.gameId, at: now }, '*');
+        })
+        .catch(() => {});
+      return;
+    }
+    if (d.type === 'coinswap:loadsave') {
+      // game asks for its saved progress — Coin Swap replies to the game's window
+      const session = getSessionUser();
+      if (!session || !window.Cloud || !src) return;
+      Cloud.loadGameProgress(d.gameId)
+        .then(data => src.postMessage({ type: 'coinswap:saveload', gameId: d.gameId, data: data || null }, '*'))
+        .catch(() => src.postMessage({ type: 'coinswap:saveload', gameId: d.gameId, data: null }, '*'));
+      return;
+    }
     if (d.type !== 'coinswap:reward') return;
     const session = getSessionUser();
     if (!session) return;

@@ -109,3 +109,24 @@ What Coin Swap does with it:
 - strip trackers, ads, malware, unwanted popups and `window.open` calls
 - keep the game inside the Coin Swap frame (no new tabs)
 - keep the bridge calls so progress feeds the economy
+
+## Game progress saves (cookies/clicker-style state)
+
+Games persist their progress to the player's Coin Swap account:
+
+```js
+// SAVE (send your full serializable state; Coin Swap debounces to 1 write / 20 s)
+parent.postMessage({ type: 'coinswap:save', gameId: 'g-1', data: mySaveObject }, '*');
+
+// LOAD (ask for it on startup — Coin Swap replies asynchronously)
+parent.postMessage({ type: 'coinswap:loadsave', gameId: 'g-1' }, '*');
+// ...and listen for the reply:
+window.addEventListener('message', (e) => {
+  if (e.data && e.data.type === 'coinswap:saveload' && e.data.gameId === 'g-1') {
+    if (e.data.data) mySaveObject = e.data.data; // or start fresh
+  }
+});
+```
+
+Limits: 100 KB per save (server-enforced). Autosaves do NOT spam the activity
+log — only the first save per game is logged.
