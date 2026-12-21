@@ -100,12 +100,21 @@ async function save() {
 }
 
 // Optional: connect Supabase. Config values live in the encoded blob.
+// The supabase-js library is self-hosted (js/vendor/supabase.js — no external
+// scripts at runtime). If it loaded, use the global; otherwise fall back to
+// a dynamic import for dev servers that serve the vendor file.
 async function getSupabase() {
   if (!CONFIG.supabaseUrl || !CONFIG.supabaseKey) return null;
   if (globalThis.__supabaseClient) return globalThis.__supabaseClient;
   try {
-    const mod = await import('https://esm.sh/@supabase/supabase-js@2');
-    const client = mod.createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey);
+    let createClient = null;
+    if (window.supabase && typeof window.supabase.createClient === 'function') {
+      createClient = window.supabase.createClient;
+    } else {
+      const mod = await import('https://esm.sh/@supabase/supabase-js@2');
+      createClient = mod.createClient;
+    }
+    const client = createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey);
     globalThis.__supabaseClient = client;
     return client;
   } catch (e) {
