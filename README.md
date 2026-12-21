@@ -147,3 +147,12 @@ Every file must stay **under 25 MB**. jsDelivr refuses to serve anything over
 20 MB, so `index.svg` really has to stay under **20 MB**. The build script
 enforces this: it fails above 25 MB and warns at 20 MB. If a file gets too
 big, shorten it (minify JS/CSS, trim comments) rather than splitting it.
+
+## External scripts rule — GAMES ONLY
+
+When a game is sourced from GitHub (or anywhere external), ITS external
+scripts must be downloaded and self-hosted — or flagged to the owner if that
+isn't possible. This rule does NOT apply to the Coin Swap app itself, the
+SVG build, or the launcher: the app keeps its normal dependencies (supabase-js
+from esm.sh, Google Fonts) because the launcher/SVG delivery depends on them
+being CDN-native.
