@@ -12,7 +12,7 @@ CSPages['games'] = async function (el) {
 
   el.innerHTML = `
     <div class="page-header"><div class="page-title">Games</div><div class="muted small">${active.length} game${active.length === 1 ? '' : 's'} available</div></div>
-    ${games.length === 0 ? '<div class="empty-state">No games yet. Games are added in <span class="kbd">js/lib/games.js</span>.</div>' : `
+    ${games.length === 0 ? '<div class="empty-state">' + icon('games', 30) + '<br><b>No games yet</b><br><span class="muted small">Games are coming soon — the arena is being prepared.</span></div>' : `
     <div class="grid">
       ${games.map(g => `
         <div class="card hoverable game-card ${g.status !== 'active' ? 'game-maintenance' : ''}" data-game="${g.id}" style="cursor:pointer">

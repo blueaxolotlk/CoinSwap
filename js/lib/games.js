@@ -20,28 +20,13 @@
 // names, URLs and rewards.
 
 window.GAME_CATALOG = [
-  {
-    id: 'g-1',
-    name: 'Coin Runner',
-    description: 'A fast-paced arcade runner. Dodge obstacles and collect coins.',
-    url: 'about:blank',
-    art: 'flag',
-    category: 'Arcade',
-    instructions: 'Use arrow keys or WASD to move. Collect coins, avoid obstacles.',
-    coins: 50,
-    xp: 20,
-  },
-  {
-    id: 'g-2',
-    name: 'Star Shooter',
-    description: 'Blast through waves of enemies in this space shooter.',
-    url: 'about:blank',
-    art: 'rocket',
-    category: 'Arcade',
-    instructions: 'Move with WASD, shoot with space.',
-    coins: 60,
-    xp: 25,
-  },
+  // (empty for now — real games will be added here after owner testing)
+  // To add a game, copy this template:
+  // {
+  //   id: 'g-1', name: 'Game Name', description: 'One-line pitch',
+  //   url: 'https://...', art: 'rocket', category: 'Arcade',
+  //   instructions: 'How to play', coins: 50, xp: 20,
+  // },
 ];
 
 // Persisted admin overrides: { gameId: { status, featured } }
