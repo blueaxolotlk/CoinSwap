@@ -56,6 +56,7 @@ const TRACKER_RE = [
   /<img[^>]+facebook\.com[\/\\]tr[^>]*>/gi,
   /<ins[^>]+adsbygoogle[^>]*>[\s\S]*?<\/ins>/gi,
   /<script[^>]*>[^<]*google_ad_client[\s\S]*?<\/script>/gi,
+  /<base[^>]+href=[^>]*>/gi,
   /<iframe[^>]+src="https?:\/\/(?!localhost)[^"]*"[^>]*>[\s\S]*?<\/iframe>/gi,
 ];
 

@@ -86,6 +86,109 @@ window.GAME_CATALOG = [
     instructions: 'Follow the on-screen prompts to live your stickman life.',
     coins: 30, xp: 15,
   },
+  // ---- batch 2: sourced from open mirrors, sanitized by the Games loader ----
+  {
+    id: 'g-stickmanhook', name: 'Stickman Hook', description: 'Swing from hook to hook like a ragdoll spider.',
+    url: 'games/stickman-hook/index.html', art: 'target', category: 'Arcade',
+    instructions: 'Hold to grab hooks, release to fly. Reach the finish flag.',
+    coins: 40, xp: 20,
+  },
+  {
+    id: 'g-geometrydash', name: 'Geometry Dash', description: 'Rhythm-based platforming. One tap, pure rage.',
+    url: 'games/geometry-dash/index.html', art: 'dice', category: 'Platformer',
+    instructions: 'Tap / space to jump. Fly the ship through portals. Dodge everything.',
+    coins: 55, xp: 28,
+  },
+  {
+    id: 'g-polytrack', name: 'PolyTrack', description: 'Low-poly time-trial racing with loops and jumps.',
+    url: 'games/polytrack/index.html', art: 'flag', category: 'Racing',
+    instructions: 'Arrows / WASD to drive. Beat the clock, build tracks.',
+    coins: 50, xp: 25,
+  },
+  {
+    id: 'g-motox3m', name: 'Moto X3M', description: 'Flip, fly and crash-proof your way through bike courses.',
+    url: 'games/moto-x3m-2/index.html', art: 'zap', category: 'Racing',
+    instructions: 'Up to accelerate, down to brake, left/right to flip mid-air.',
+    coins: 50, xp: 25,
+  },
+  {
+    id: 'g-driftboss', name: 'Drift Boss', description: 'One-button drifting down an impossible corner road.',
+    url: 'games/drift-boss/index.html', art: 'flag', category: 'Driving',
+    instructions: 'Press and hold to drift right, release to drift left. Stay on the road.',
+    coins: 40, xp: 20,
+  },
+  {
+    id: 'g-snowrider', name: 'Snow Rider 3D', description: 'Sleigh down endless slopes, dodge logs, grab gifts.',
+    url: 'games/snow-rider-3d/index.html', art: 'flame', category: 'Arcade',
+    instructions: 'Arrow keys / A-D to steer. Collect gifts, avoid obstacles.',
+    coins: 40, xp: 20,
+  },
+  {
+    id: 'g-spacewaves', name: 'Space Waves', description: 'Ride a neon wave through spinning obstacle caverns.',
+    url: 'games/space-waves/index.html', art: 'rocket', category: 'Arcade',
+    instructions: 'Hold to go up, release to dive. Thread the gaps.',
+    coins: 40, xp: 20,
+  },
+  {
+    id: 'g-recoil', name: 'Recoil', description: 'Every shot throws you backwards. Physics chaos.',
+    url: 'games/recoil/index.html', art: 'target', category: 'Action',
+    instructions: 'Aim and shoot — the recoil launches you around the level.',
+    coins: 45, xp: 22,
+  },
+  {
+    id: 'g-deathrun', name: 'Death Run 3D', description: 'First-person tunnel dodging at ludicrous speed.',
+    url: 'games/death-run-3d/index.html', art: 'ghost', category: 'Action',
+    instructions: 'Arrow keys / WASD to strafe. Survive the tunnel as long as you can.',
+    coins: 45, xp: 22,
+  },
+  {
+    id: 'g-monkeymart', name: 'Monkey Mart', description: 'Run a supermarket as a monkey: stock, sell, upgrade.',
+    url: 'games/monkey-mart/index.html', art: 'cart', category: 'Sim',
+    instructions: 'Move with arrows/WASD, walk over stations to work them.',
+    coins: 45, xp: 22,
+  },
+  {
+    id: 'g-kartbros', name: 'Kart Bros', description: 'Kart racing mayhem with power-ups.',
+    url: 'games/kart-bros/index.html', art: 'flag', category: 'Racing',
+    instructions: 'Pick a kart, pick a track, use items to sabotage your rivals.',
+    coins: 50, xp: 25,
+  },
+  {
+    id: 'g-basketrandom', name: 'Basket Random', description: 'Two-button basketball where physics has other plans.',
+    url: 'games/basket-random/index.html', art: 'ball', category: 'Sports',
+    instructions: 'One button per player: jump and shoot. First to score enough wins.',
+    coins: 40, xp: 20,
+  },
+  {
+    id: 'g-ragdollarchers', name: 'Ragdoll Archers', description: 'Stickman archery with full ragdoll physics. 1-2 players.',
+    url: 'games/ragdoll-archers/index.html', art: 'target', category: 'Action',
+    instructions: 'Drag to aim, release to fire arrows. Defeat enemies, buy upgrades.',
+    coins: 50, xp: 25,
+  },
+  {
+    id: 'g-bitlife', name: 'BitLife', description: 'Live a whole life, year by year. Choices matter... sort of.',
+    url: 'games/bitlife/index.html', art: 'user', category: 'Sim',
+    instructions: 'Age up, make choices, see how your life unfolds.',
+    coins: 40, xp: 20,
+  },
+  {
+    id: 'g-choppyorc', name: 'Choppy Orc', description: 'Throw your axe, ride it, solve 15 pixel-perfect levels.',
+    url: 'games/choppy-orc/coffee.html', art: 'sparkles', category: 'Puzzle',
+    instructions: 'Arrow keys to move, Z / J to throw the axe. Get the gold.',
+    coins: 45, xp: 22,
+  },
+  {
+    id: 'g-10mtd', name: '10 Minutes Till Dawn', description: 'Survive 10 minutes of bullet-heaven against endless monsters.',
+    url: 'games/10-minutes-till-dawn/index.html', art: 'flame', category: 'Action',
+    instructions: 'WASD to move, mouse to aim and shoot. Pick upgrades between waves.',
+    coins: 55, xp: 28,
+  },
+  {
+    id: 'g-escaperoadcity', name: 'Escape Road City', description: 'Outrun the police through the city in a getaway car.',
+    url: 'games/escape-road-city/index.html', art: 'flag', category: 'Driving',
+    instructions: 'Arrows / WASD to drive. Lose the cops, keep the cash.',
+    coins: 50, xp: 25,
+  },
 ];
 
 // Persisted admin overrides: { gameId: { status, featured } }
