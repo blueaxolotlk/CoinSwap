@@ -147,12 +147,3 @@ Every file must stay **under 25 MB**. jsDelivr refuses to serve anything over
 20 MB, so `index.svg` really has to stay under **20 MB**. The build script
 enforces this: it fails above 25 MB and warns at 20 MB. If a file gets too
 big, shorten it (minify JS/CSS, trim comments) rather than splitting it.
-
-## External scripts rule
-
-No external scripts at runtime. Third-party libraries are downloaded into
-`js/vendor/` and loaded locally (e.g. `js/vendor/supabase.js` — supabase-js,
-patched for srcdoc/inline contexts). This applies to games sourced from
-GitHub too: their external scripts get downloaded and self-hosted. The only
-external requests the app makes are fonts/stylesheets from Google Fonts and
-the Supabase API itself.
