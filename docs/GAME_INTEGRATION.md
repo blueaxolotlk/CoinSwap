@@ -82,3 +82,30 @@ game's `instructions` field — it will still be playable; it just won't report 
 Scores reported via `COINSWAP_REWARD` are stored per game (`game_scores` table /
 `coinswap.game_scores` local store). The Leaderboards page ranks platform-wide stats;
 per-game rankings read from `game_scores` sorted by score.
+
+## The Coin Swap bridge (v3)
+
+Embedded games talk to Coin Swap with `postMessage` from inside their iframe:
+
+```js
+parent.postMessage({
+  type: 'coinswap:reward',   // required
+  gameId: 'g-1',             // must exist in js/lib/games.js catalog
+  coins: 25,                 // optional, server-clamped to ±500
+  xp: 10,                    // optional, server-clamped to 25
+  milestone: 'reached level 5',
+  score: 1240,               // optional, recorded on the leaderboard
+  level: 5,                  // optional progression info
+}, '*');
+```
+
+What Coin Swap does with it:
+- credits coins/XP through the server-authoritative economy (clamped)
+- records the score on the leaderboard
+- logs a `milestone` entry in the admin activity log
+- shows a toast + coin animation
+
+### Rules for games sourced from GitHub repositories
+- strip trackers, ads, malware, unwanted popups and `window.open` calls
+- keep the game inside the Coin Swap frame (no new tabs)
+- keep the bridge calls so progress feeds the economy
