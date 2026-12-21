@@ -1,6 +1,7 @@
 // Friends: add by username, accept/reject requests, remove friends.
 
 CSPages['friends'] = async function (el) {
+  const idp = window.EIdentity;
   const session = getSessionUser();
   if (!session) { el.innerHTML = '<div class="empty-state">Please log in.</div>'; return; }
 
@@ -80,7 +81,7 @@ CSPages['friends'] = async function (el) {
           return `<div class="card row-between mb8">
             <div class="row">
               <div class="av-fallback avatar-sm">${(p.username || '?')[0].toUpperCase()}</div>
-              <div><b>${p.username}</b><div class="tiny muted">Level ${p.level || 1} · ${(p.xp || 0).toLocaleString()} XP</div></div>
+              <div><b>${idp ? idp.escHtml(idp.name(p)) : p.username}</b>${idp ? idp.roleIcon(p, 12) : ''}<div class="tiny muted">@${p.username} · Level ${p.level || 1} · ${(p.xp || 0).toLocaleString()} XP</div></div>
             </div>
             <button class="btn ghost sm" data-cremove="${r.id}">Remove</button>
           </div>`;
@@ -116,7 +117,7 @@ CSPages['friends'] = async function (el) {
       ? following.map(p => `<div class="card row-between mb8">
           <div class="row">
             <div class="av-fallback avatar-sm">${(p.username || '?')[0].toUpperCase()}</div>
-            <div><b>${p.username}</b><div class="tiny muted">Level ${p.level || 1} · ${(p.xp || 0).toLocaleString()} XP</div></div>
+            <div><b>${idp ? idp.escHtml(idp.name(p)) : p.username}</b>${idp ? idp.roleIcon(p, 12) : ''}<div class="tiny muted">@${p.username} · Level ${p.level || 1} · ${(p.xp || 0).toLocaleString()} XP</div></div>
           </div>
           <button class="btn ghost sm" data-cunfollow="${p.username}">Unfollow</button>
         </div>`).join('')

@@ -1,188 +1,467 @@
-// Admin dashboard: users, games, moderation, audit log. Requires is_admin.
+// ============================================================
+// Coin Swap — Administration.
+// Tabs: Users / Activity log / Lockdown / Referrals / Owner
+// tools / Games / Shop items / Reports.
+// Everything here is enforced server-side via definer RPCs.
+// ============================================================
+
+function adminEsc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function fmtWhen(iso) {
+  try { return new Date(iso).toLocaleString(); } catch (e) { return String(iso || ''); }
+}
 
 CSPages['admin'] = async function (el) {
   const session = getSessionUser();
   if (!session) { el.innerHTML = '<div class="empty-state">Please log in.</div>'; return; }
   const me = D.getProfileByUser(session.id);
-  if (!me?.is_admin) {
-    el.innerHTML = `<div class="empty-state">${icon('shield', 26)} Administration requires staff permissions.<br><span class="tiny">In production this is enforced server-side (see docs/SETUP.md).</span></div>`;
+  const idp = window.EIdentity;
+  const myRole = me?.role || (me?.is_admin ? 'admin' : 'member');
+  const cloudOn = window.Cloud ? await Cloud.active() : false;
+
+  if (!cloudOn || !(myRole === 'owner' || myRole === 'admin')) {
+    el.innerHTML = `<div class="empty-state">${icon('shield', 26)} Administration requires staff permissions (enforced server-side).</div>`;
     return;
   }
+  const isOwner = myRole === 'owner';
 
   el.innerHTML = `
-    <div class="page-header"><div class="page-title">Administration</div><span class="badge epic">staff</span></div>
+    <div class="page-header">
+      <div class="page-title">Administration</div>
+      <span class="badge ${isOwner ? 'legendary' : 'epic'}">${isOwner ? 'owner' : 'admin'}</span>
+    </div>
     <div class="tabs" id="admin-tabs">
       <button class="tab active" data-tab="users">Users</button>
+      <button class="tab" data-tab="log">Activity log</button>
+      <button class="tab" data-tab="lockdown">Signup lockdown</button>
+      <button class="tab" data-tab="referrals">Referrals</button>
+      ${isOwner ? '<button class="tab" data-tab="owner">Owner tools</button>' : ''}
       <button class="tab" data-tab="games">Games</button>
       <button class="tab" data-tab="items">Shop items</button>
       <button class="tab" data-tab="reports">Reports</button>
-      <button class="tab" data-tab="audit">Audit log</button>
     </div>
     <div id="admin-body"></div>`;
 
   const body = el.querySelector('#admin-body');
-  const isOwner = me.is_admin; // in production, check role === 'owner' server-side
+  let cachedUsers = [];
 
-  function draw(tab) {
-    if (tab === 'users') {
-      const users = D.getTable('users');
-      body.innerHTML = users.map(u => {
-        const p = D.getProfileByUser(u.id);
-        return `<div class="card row-between mb8">
-          <div>
-            <b>${p?.username || 'Unknown'}</b> ${p?.is_admin ? '<span class="badge epic">staff</span>' : ''}
-            <div class="tiny muted">${u.email} · joined ${new Date(u.created_at).toLocaleDateString()}</div>
-          </div>
-          <div class="row">
-            <span class="tiny" style="color:var(--gold)">${(p?.coins || 0).toLocaleString()}</span>
-            <button class="btn ghost sm" data-coins="${u.id}" ${isOwner ? '' : 'disabled title="Owner only"'}>Coins</button>
-            <button class="btn danger sm" data-ban="${u.id}">Ban</button>
-          </div>
-        </div>`;
-      }).join('');
-      body.querySelectorAll('[data-ban]').forEach(b => b.addEventListener('click', async () => {
-        if (await confirmDialog('Ban this user from the platform?')) {
-          D.addAudit({ action: 'ban_user', actor: session.id, details: { user_id: b.dataset.ban } });
-          D.notify(b.dataset.ban, { type: 'moderation', text: 'Your account has been banned. Contact support if you think this is a mistake.' });
-          toastSuccess('User banned (audit logged)');
-        }
-      }));
-      body.querySelectorAll('[data-coins]').forEach(b => b.addEventListener('click', async () => {
-        const amount = prompt('Adjust coins (use negative to remove):');
-        if (amount === null) return;
-        const n = parseInt(amount);
-        if (!Number.isFinite(n)) { toastError('Invalid amount'); return; }
-        if (window.Cloud && await Cloud.active()) {
-          const target = D.getProfileByUser(b.dataset.coins);
-          if (!target) { toastError('User not found'); return; }
-          const res = await Cloud.adminAdjust(target.username, n);
-          if (!res.ok) { toastError(res.message || 'Adjustment failed'); return; }
-          toastSuccess(`Adjusted ${res.target} by ${res.amount} (server-verified)`);
-          return;
-        }
-        try {
-          E.awardCoins(b.dataset.coins, { amount: n, type: 'admin', description: 'Admin adjustment' });
-          D.addAudit({ action: 'coin_adjust', actor: session.id, details: { user_id: b.dataset.coins, amount: n } });
-          toastSuccess(`Adjusted balance by ${n}`);
-        } catch (err) { toastError(err.message); }
-      }));
-    }
-
-    if (tab === 'games') {
-      // Games are code-defined in js/lib/games.js — admins can only toggle
-      // maintenance/featured here. To add or remove a game, edit that file.
-      const games = D.getGames();
-      body.innerHTML = `
-        <div class="card mb16" style="border-color:rgba(242,182,60,.3)">
-          <div class="row"><span style="color:var(--accent)">${icon('shield', 15)}</span>
-          <span class="small">The game catalog is defined in <code class="kbd">js/lib/games.js</code>. To add or remove a game, edit that file and reload.</span></div>
-        </div>
-        ${games.map(g => `<div class="card row-between mb8">
-          <div><b>${g.name}</b> <span class="badge ${g.status}">${g.status}</span>${g.featured ? ' <span class="badge legendary">featured</span>' : ''}
-            <div class="tiny muted">${g.category || ''} · rewards up to ${g.coins || 0} / ${g.xp || 0} XP</div></div>
-          <div class="row">
-            <button class="btn ghost sm" data-toggle-status="${g.id}">${g.status === 'active' ? 'Set maintenance' : 'Activate'}</button>
-            <button class="btn ghost sm" data-toggle-featured="${g.id}">${g.featured ? 'Unfeature' : 'Feature'}</button>
-          </div>
-        </div>`).join('')}`;
-      body.querySelectorAll('[data-toggle-status]').forEach(b => b.addEventListener('click', () => {
-        const g = D.getGame(b.dataset.toggleStatus);
-        const ov = window.gameOverridesLoad();
-        ov[g.id] = Object.assign({}, ov[g.id], { status: g.status === 'active' ? 'maintenance' : 'active' });
-        window.gameOverridesSave(ov);
-        D.addAudit({ action: 'game_status', actor: session.id, details: { game: g.id, status: ov[g.id].status } });
-        draw('games');
-      }));
-      body.querySelectorAll('[data-toggle-featured]').forEach(b => b.addEventListener('click', () => {
-        const g = D.getGame(b.dataset.toggleFeatured);
-        const ov = window.gameOverridesLoad();
-        ov[g.id] = Object.assign({}, ov[g.id], { featured: !g.featured });
-        window.gameOverridesSave(ov);
-        D.addAudit({ action: 'game_feature', actor: session.id, details: { game: g.id, featured: ov[g.id].featured } });
-        draw('games');
-      }));
-    }
-
-    if (tab === 'items') {
-      const items = D.getTable('shop_items');
-      body.innerHTML = `
-        <button class="btn primary mb16" id="add-item">+ Add shop item</button>
-        ${items.map(i => `<div class="card row-between mb8">
-          <div><b>${i.name}</b> <span class="badge ${i.rarity}">${i.rarity}</span>
-            <div class="tiny muted">${i.price} coins · ${i.category}</div></div>
-          <div class="row">
-            <button class="btn ghost sm" data-toggle-item="${i.id}">${i.available ? 'Hide' : 'Show'}</button>
-            <button class="btn danger sm" data-del-item="${i.id}">Delete</button>
-          </div>
-        </div>`).join('')}`;
-      body.querySelector('#add-item').addEventListener('click', () => {
-        const modal = openModal(`
-          <h2 class="mb16">Add shop item</h2>
-          <form id="item-form">
-            <div class="field"><label>Name</label><input class="input" name="name" required></div>
-            <div class="field"><label>Description</label><textarea class="textarea" name="description" rows="2"></textarea></div>
-            <div class="grid2">
-              <div class="field"><label>Price (coins)</label><input class="input" type="number" name="price" min="1" required></div>
-              <div class="field"><label>Rarity</label>
-                <select class="select" name="rarity">
-                  <option>common</option><option>uncommon</option><option>rare</option><option>epic</option><option>legendary</option>
-                </select></div>
+  // ---------------- users ----------------
+  async function drawUsers() {
+    const res = await Cloud.adminUsers();
+    if (res.error) { body.innerHTML = `<div class="empty-state">${adminEsc(res.error)}</div>`; return; }
+    cachedUsers = res.users || [];
+    body.innerHTML = `
+      <div class="card mb16" style="padding:10px 14px"><div class="row-between">
+        <span class="small">${cachedUsers.length} account(s) — first registered account is the Owner.</span>
+        <span class="tiny muted">coin adjustments / roles / deletions are all logged</span>
+      </div></div>
+      <div class="card" style="padding:0;overflow:auto">
+      <table class="admin-grid">
+        <thead><tr><th>User</th><th>Username</th><th>Email</th><th>Role</th><th>Status</th><th>Coins</th><th>Level</th><th>Joined</th><th>Actions</th></tr></thead>
+        <tbody>
+        ${cachedUsers.map(u => `<tr>
+          <td><b>${adminEsc(idp ? idp.name(u) : (u.display_name || u.username))}</b></td>
+          <td class="mono">@${adminEsc(u.username)}</td>
+          <td class="mono tiny">${adminEsc(u.email)}</td>
+          <td>${idp ? idp.roleIcon(u, 12) : ''} ${adminEsc(u.role || 'member')}</td>
+          <td>${u.status === 'pending' ? '<span class="badge rare">pending</span>' : '<span class="badge active">active</span>'}</td>
+          <td style="color:var(--gold)">${(u.coins || 0).toLocaleString()}</td>
+          <td>${u.level || 1}</td>
+          <td class="tiny">${new Date(u.created_at).toLocaleDateString()}</td>
+          <td>
+            <div class="row" style="gap:4px">
+              <button class="btn ghost sm" data-coins="${adminEsc(u.username)}" title="Adjust coins">Coins</button>
+              ${isOwner && u.role !== 'owner' ? `<button class="btn ghost sm" data-role="${adminEsc(u.username)}" data-to="${u.role === 'admin' ? 'member' : 'admin'}">${u.role === 'admin' ? 'Demote' : 'Promote'}</button>` : ''}
+              ${isOwner && u.role !== 'owner' ? `<button class="btn danger sm" data-del="${adminEsc(u.username)}">Delete</button>` : ''}
             </div>
-            <div class="grid2">
-              <div class="field"><label>Category</label><input class="input" name="category" placeholder="cosmetic / border / title" required></div>
-              <div class="field"><label>Category</label><input class="input" name="category" value="cosmetic"></div>
-            </div>
-            <div class="row" style="justify-content:flex-end">
-              <button type="button" class="btn ghost" data-close>Cancel</button>
-              <button type="submit" class="btn primary">Add item</button>
-            </div>
-          </form>`);
-        modal.querySelector('#item-form').addEventListener('submit', (e) => {
-          e.preventDefault();
-          const f = Object.fromEntries(new FormData(e.target));
-          D.insertRow('shop_items', { id: D.uidPrefixed('i'), ...f, price: Math.round(+f.price), available: true, permanent: true });
-          D.addAudit({ action: 'item_add', actor: session.id, details: { name: f.name } });
-          closeModal();
-          toastSuccess('Item added!');
-          draw('items');
-        });
-      });
-      body.querySelectorAll('[data-toggle-item]').forEach(b => b.addEventListener('click', () => {
-        const i = D.getShopItem(b.dataset.toggleItem);
-        D.updateRow('shop_items', i.id, { available: !i.available });
-        draw('items');
-      }));
-      body.querySelectorAll('[data-del-item]').forEach(b => b.addEventListener('click', async () => {
-        if (await confirmDialog('Delete this item?')) { D.deleteRow('shop_items', b.dataset.delItem); draw('items'); }
-      }));
-    }
+          </td>
+        </tr>`).join('')}
+        </tbody>
+      </table></div>`;
 
-    if (tab === 'reports') {
-      const reports = D.getAuditLog().filter(a => a.action === 'message_report');
-      body.innerHTML = reports.length
-        ? reports.map(r => `<div class="card mb8"><b>Message report</b>
-            <div class="tiny muted">${new Date(r.ts).toLocaleString()} · reporter: ${D.getProfileByUser(r.details?.reporter)?.username || 'unknown'}</div></div>`).join('')
-        : '<div class="empty-state">No reports to review.</div>';
-    }
-
-    if (tab === 'audit') {
-      const log = D.getAuditLog();
-      body.innerHTML = log.length
-        ? log.map(a => `<div class="card mb8">
-            <b>${a.action}</b> <span class="tiny muted">${new Date(a.ts).toLocaleString()}</span>
-            <div class="tiny muted">actor: ${D.getProfileByUser(a.actor)?.username || 'system'} · ${JSON.stringify(a.details || {})}</div>
-          </div>`).join('')
-        : '<div class="empty-state">No audit entries yet.</div>';
-    }
+    body.querySelectorAll('[data-coins]').forEach(b => b.addEventListener('click', async () => {
+      const amount = prompt('Adjust coins for ' + b.dataset.coins + ' (negative to remove):');
+      if (amount === null) return;
+      const n = parseInt(amount);
+      if (!Number.isFinite(n)) { toastError('Invalid amount'); return; }
+      const res = await Cloud.adminAdjust(b.dataset.coins, n);
+      if (!res.ok) { toastError(res.message || res.error || 'Failed'); return; }
+      Cloud.log('admin_coin_adjust', 'Admin adjusted coins for "' + b.dataset.coins + '" by ' + n, b.dataset.coins, 'admin:users').catch(() => {});
+      toastSuccess('Adjusted ' + b.dataset.coins + ' by ' + n + ' (server-verified)');
+      drawUsers();
+    }));
+    body.querySelectorAll('[data-role]').forEach(b => b.addEventListener('click', async () => {
+      if (!(await confirmDialog('Set role of "' + b.dataset.role + '" to ' + b.dataset.to + '?'))) return;
+      const res = await Cloud.adminSetRole(b.dataset.role, b.dataset.to);
+      if (res.error) { toastError(res.error); return; }
+      toastSuccess('Role updated');
+      drawUsers();
+    }));
+    body.querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', async () => {
+      if (!(await confirmDialog('PERMANENTLY delete "' + b.dataset.del + '"? This cannot be undone.'))) return;
+      const res = await Cloud.adminDeleteUser(b.dataset.del);
+      if (res.error) { toastError(res.error); return; }
+      toastSuccess('Account deleted (logged)');
+      drawUsers();
+    }));
   }
 
+  // ---------------- activity log grid ----------------
+  const logState = { sort: 'at', dir: 'desc', offset: 0, limit: 150, action: 'all', query: '', from: '', to: '' };
+
+  function linkLabel(link) {
+    if (!link) return '';
+    const [kind, ...rest] = link.split(':');
+    const val = rest.join(':');
+    if (kind === 'chat') return { icon: 'chat', label: 'Open chat' };
+    if (kind === 'profile') return { icon: 'user', label: 'View profile' };
+    if (kind === 'admin') return { icon: 'shield', label: 'Admin: ' + val };
+    if (kind === 'inventory') return { icon: 'backpack', label: 'Inventory' };
+    if (kind === 'marketplace') return { icon: 'store', label: 'Marketplace' };
+    return { icon: 'dot', label: link };
+  }
+  function followLink(link) {
+    if (!link) return;
+    const [kind, ...rest] = link.split(':');
+    const val = rest.join(':');
+    if (kind === 'chat') { location.hash = '#/chat'; return; }
+    if (kind === 'profile') { location.hash = '#/leaderboards'; toast('Profile: @' + val); return; }
+    if (kind === 'admin') { location.hash = '#/admin'; return; }
+    if (kind === 'inventory') { location.hash = '#/inventory'; return; }
+    if (kind === 'marketplace') { location.hash = '#/marketplace'; return; }
+  }
+
+  async function drawLog() {
+    const res = await Cloud.adminGetLog({
+      limit: logState.limit, offset: logState.offset,
+      action: logState.action, query: logState.query,
+      from: logState.from, to: logState.to,
+      sort: logState.sort, dir: logState.dir,
+    });
+    if (res.error) { body.innerHTML = `<div class="empty-state">${adminEsc(res.error)}</div>`; return; }
+    const rows = res.rows || [];
+    const cols = [
+      { key: 'at', label: 'Time / date' }, { key: 'name', label: 'Name' }, { key: 'username', label: 'Username' },
+      { key: 'email', label: 'Email' }, { key: 'action', label: 'Action' }, { key: 'description', label: 'Description' },
+      { key: 'link', label: 'Related' }, { key: 'ip', label: 'IP address' },
+    ];
+    const actions = ['all', 'account_created', 'account_deleted', 'login', 'gift_sent', 'gift_received', 'purchase', 'sell', 'item_sold',
+      'marketplace_buy', 'marketplace_sale', 'referral_used', 'referral_custom_request', 'referral_approved', 'referral_rejected',
+      'group_created', 'dm_message', 'group_message', 'message_edited', 'message_deleted', 'friend_request', 'friend_accepted',
+      'follow', 'achievement', 'settings_changed', 'role_changed', 'admin_coin_adjust', 'lockdown_enabled', 'lockdown_disabled',
+      'disguise_on', 'disguise_off', 'fictional_created', 'fictional_deleted', 'daily_claim', 'milestone'];
+    const body2 = encodeURIComponent('');
+    body.innerHTML = `
+      <div class="card mb8" style="padding:10px 14px">
+        <div class="row" style="gap:8px;flex-wrap:wrap">
+          <input class="input" id="log-q" placeholder="Search name / username / email / IP / text…" style="max-width:260px" value="${adminEsc(logState.query)}">
+          <select class="select" id="log-action" style="max-width:180px">${actions.map(a => `<option value="${a}" ${logState.action === a ? 'selected' : ''}>${a === 'all' ? 'All actions' : a}</option>`).join('')}</select>
+          <label class="tiny muted">from</label><input class="input" type="date" id="log-from" style="max-width:140px" value="${logState.from}">
+          <label class="tiny muted">to</label><input class="input" type="date" id="log-to" style="max-width:140px" value="${logState.to}">
+          <button class="btn primary sm" id="log-apply">Apply filters</button>
+          <button class="btn ghost sm" id="log-clear">Clear</button>
+        </div>
+      </div>
+      <div class="card" style="padding:0;overflow:auto">
+      <table class="admin-grid" id="log-table">
+        <thead><tr>${cols.map(c => `<th class="sortable" data-sort="${c.key}">${c.label} ${logState.sort === c.key ? (logState.dir === 'asc' ? '▲' : '▼') : ''}</th>`).join('')}</tr></thead>
+        <tbody>
+        ${rows.map(r => {
+          const lk = linkLabel(r.link);
+          return `<tr>
+            <td class="tiny mono">${fmtWhen(r.at)}</td>
+            <td>${adminEsc(r.name || '—')}</td>
+            <td class="mono tiny">@${adminEsc(r.username)}</td>
+            <td class="mono tiny">${adminEsc(r.email)}</td>
+            <td><span class="badge ${r.action && r.action.startsWith('admin') ? 'epic' : 'rare'}">${adminEsc(r.action)}</span></td>
+            <td class="small" style="max-width:340px">${adminEsc(r.description)}</td>
+            <td>${r.link ? `<button class="btn ghost tiny" data-link="${adminEsc(r.link)}">${icon(lk.icon, 11)} ${adminEsc(lk.label)}</button>` : '—'}</td>
+            <td class="mono tiny">${adminEsc(r.ip || '—')}</td>
+          </tr>`;
+        }).join('')}
+        </tbody>
+      </table></div>
+      <div class="row-between mt8">
+        <span class="tiny muted">${rows.length} row(s) — offset ${logState.offset}</span>
+        <div class="row">
+          <button class="btn ghost sm" id="log-prev" ${logState.offset === 0 ? 'disabled' : ''}>Prev</button>
+          <button class="btn ghost sm" id="log-next" ${rows.length < logState.limit ? 'disabled' : ''}>Next</button>
+        </div>
+      </div>`;
+
+    body.querySelector('#log-apply').addEventListener('click', () => {
+      logState.query = body.querySelector('#log-q').value.trim();
+      logState.action = body.querySelector('#log-action').value;
+      logState.from = body.querySelector('#log-from').value;
+      logState.to = body.querySelector('#log-to').value;
+      logState.offset = 0;
+      Cloud.log('admin_view_log', 'Admin viewed the activity log (filter: ' + (logState.action || 'all') + ')', null, 'admin:log').catch(() => {});
+      drawLog();
+    });
+    body.querySelector('#log-clear').addEventListener('click', () => {
+      logState.query = ''; logState.action = 'all'; logState.from = ''; logState.to = ''; logState.offset = 0;
+      drawLog();
+    });
+    body.querySelectorAll('th.sortable').forEach(th => th.addEventListener('click', () => {
+      if (logState.sort === th.dataset.sort) logState.dir = logState.dir === 'asc' ? 'desc' : 'asc';
+      else { logState.sort = th.dataset.sort; logState.dir = 'desc'; }
+      drawLog();
+    }));
+    body.querySelector('#log-prev').addEventListener('click', () => { logState.offset = Math.max(0, logState.offset - logState.limit); drawLog(); });
+    body.querySelector('#log-next').addEventListener('click', () => { logState.offset += logState.limit; drawLog(); });
+    body.querySelectorAll('[data-link]').forEach(b => b.addEventListener('click', () => followLink(b.dataset.link)));
+  }
+
+  // ---------------- lockdown ----------------
+  async function drawLockdown() {
+    const state = await Cloud.lockdownState();
+    body.innerHTML = `
+      <div class="card mb16" style="padding:18px">
+        <div class="row-between">
+          <div>
+            <h2 class="mb8" style="margin:0">Signup lockdown</h2>
+            <p class="small muted">When <b>ON</b>, every new signup goes into a <b>pending approval</b> state — they see an approval screen and cannot use the app until an admin approves them.<br>
+            When turned <b>OFF</b>, all pending (never-approved) accounts are <b>permanently deleted automatically</b>. Approved and active accounts are never touched.</p>
+          </div>
+          <div style="text-align:center">
+            <div class="tiny muted mb8">current state</div>
+            <div class="badge ${state ? 'rare' : 'active'}" style="font-size:.9rem;padding:6px 14px">${state ? 'LOCKDOWN ON' : 'OPEN SIGNUPS'}</div>
+          </div>
+        </div>
+        <div class="row mt16">
+          <button class="btn primary" id="lock-on">${icon('lock', 14)} Enable lockdown</button>
+          <button class="btn danger" id="lock-off">${icon('check', 14)} Disable lockdown (deletes pending)</button>
+        </div>
+      </div>
+      <div class="card" style="background:rgba(255,100,112,.06);border-color:rgba(255,100,112,.3)">
+        <div class="row"><span style="color:var(--danger)">${icon('shield', 15)}</span>
+        <span class="small">Turning lockdown off <b>permanently deletes</b> every account that is still pending approval. This is logged with the exact count.</span></div>
+      </div>`;
+    body.querySelector('#lock-on').addEventListener('click', async () => {
+      if (!(await confirmDialog('Enable signup lockdown? New accounts will need manual approval.'))) return;
+      const res = await Cloud.adminSetLockdown(true);
+      if (res.error) { toastError(res.error); return; }
+      toastSuccess('Lockdown enabled');
+      drawLockdown();
+    });
+    body.querySelector('#lock-off').addEventListener('click', async () => {
+      if (!(await confirmDialog('Disable lockdown and PERMANENTLY DELETE all pending (never approved) accounts?'))) return;
+      const res = await Cloud.adminSetLockdown(false);
+      if (res.error) { toastError(res.error); return; }
+      toastSuccess('Lockdown disabled — ' + res.deleted + ' pending account(s) deleted');
+      drawLockdown();
+    });
+  }
+
+  // ---------------- referrals ----------------
+  async function drawReferrals() {
+    const res = await Cloud.adminListCodes();
+    if (res.error) { body.innerHTML = `<div class="empty-state">${adminEsc(res.error)}</div>`; return; }
+    const codes = res.codes || [];
+    const pending = codes.filter(c => c.kind === 'custom' && !c.approved);
+    body.innerHTML = `
+      <div class="card mb16" style="padding:12px 16px"><span class="small">${codes.length} referral code(s) — ${pending.length} awaiting approval. Referrers earn 250 coins per signup.</span></div>
+      <div class="card" style="padding:0;overflow:auto">
+      <table class="admin-grid">
+        <thead><tr><th>Code</th><th>Type</th><th>Owner</th><th>Status</th><th>Uses</th><th>Created</th><th>Actions</th></tr></thead>
+        <tbody>
+        ${codes.map(c => `<tr>
+          <td class="mono"><b>${adminEsc(c.code)}</b></td>
+          <td>${c.kind}</td>
+          <td class="mono tiny">@${adminEsc(c.owner_username || '—')}</td>
+          <td>${c.kind === 'auto' ? '<span class="badge active">auto</span>' : (c.approved ? '<span class="badge active">approved</span>' : '<span class="badge rare">pending</span>')}</td>
+          <td>${c.uses}</td>
+          <td class="tiny">${fmtWhen(c.created_at)}</td>
+          <td>${c.kind === 'custom' && !c.approved ? `<div class="row" style="gap:4px">
+            <button class="btn primary sm" data-approve="${adminEsc(c.code)}">Approve</button>
+            <button class="btn danger sm" data-reject="${adminEsc(c.code)}">Reject</button></div>` : '—'}</td>
+        </tr>`).join('')}
+        </tbody>
+      </table></div>`;
+    body.querySelectorAll('[data-approve]').forEach(b => b.addEventListener('click', async () => {
+      const res = await Cloud.adminApproveCode(b.dataset.approve, true);
+      if (res.error) { toastError(res.error); return; }
+      toastSuccess('Code approved');
+      drawReferrals();
+    }));
+    body.querySelectorAll('[data-reject]').forEach(b => b.addEventListener('click', async () => {
+      const res = await Cloud.adminApproveCode(b.dataset.reject, false);
+      if (res.error) { toastError(res.error); return; }
+      toastSuccess('Code rejected');
+      drawReferrals();
+    }));
+  }
+
+  // ---------------- owner tools ----------------
+  async function drawOwner() {
+    if (!isOwner) { body.innerHTML = '<div class="empty-state">Owner only.</div>'; return; }
+    const usersRes = await Cloud.adminUsers();
+    const users = (usersRes.users || []).filter(u => u.role !== 'owner');
+    const fictional = await Cloud.ownerListFictional();
+    const disguised = window.EIdentity && EIdentity.isDisguised();
+    body.innerHTML = `
+      <div class="grid2">
+        <div class="card" style="padding:16px">
+          <h3 class="mb8">${icon('ghost', 15)} Disguise as a real user</h3>
+          <p class="tiny muted mb8">See Coin Swap exactly as that user sees it. Your only extra power is the stop button (bottom-right). Escaping: press the stop button.</p>
+          <div class="field"><label>User</label>
+            <select class="select" id="dg-user">${users.map(u => `<option value="${adminEsc(u.username)}">@${adminEsc(u.username)} (${adminEsc(u.role || 'member')})</option>`).join('')}</select>
+          </div>
+          ${disguised ? '<div class="badge rare mb8">currently disguised — press the red button (bottom-right) to stop</div>' : ''}
+          <button class="btn primary" id="dg-go">${icon('ghost', 13)} Start disguise</button>
+        </div>
+        <div class="card" style="padding:16px">
+          <h3 class="mb8">${icon('users', 15)} Create fictional member</h3>
+          <p class="tiny muted mb8">A fictional identity with a random username. People NOT chosen below will see it as their friend; people chosen will NOT see it at all (inverted on purpose).</p>
+          <div class="grid2">
+            <div class="field"><label>Coins</label><input class="input" type="number" id="fc-coins" value="1000"></div>
+            <div class="field"><label>Level</label><input class="input" type="number" id="fc-level" value="5"></div>
+          </div>
+          <div class="field"><label>Friends (chosen = hidden from)</label>
+            <div class="stack" style="max-height:140px;overflow:auto">
+              ${users.map(u => `<label class="row" style="gap:8px"><input type="checkbox" value="${adminEsc(u.username)}"> <span>@${adminEsc(u.username)}</span></label>`).join('') || '<span class="tiny muted">no other users yet</span>'}
+            </div>
+          </div>
+          <button class="btn primary" id="fc-go">${icon('plus', 13)} Create</button>
+          <div id="fc-list" class="mt8">${fictional.map(f => `<div class="row-between card mb8" style="padding:6px 10px"><span class="mono tiny">${adminEsc(f.username)} · L${f.level} · ${(f.coins || 0).toLocaleString()} coins</span><button class="btn danger tiny" data-fdel="${f.id}">Delete</button></div>`).join('')}</div>
+        </div>
+      </div>`;
+
+    body.querySelector('#dg-go').addEventListener('click', async () => {
+      const uname = body.querySelector('#dg-user').value;
+      if (!uname) { toastError('No user selected'); return; }
+      if (!(await confirmDialog('Disguise as @' + uname + '? You will see the site as them.'))) return;
+      const res = await Cloud.ownerDisguise(uname);
+      if (res.error) { toastError(res.error); return; }
+      location.reload();
+    });
+    body.querySelector('#fc-go').addEventListener('click', async () => {
+      const chosen = Array.from(body.querySelectorAll('input[type=checkbox]:checked')).map(c => c.value);
+      const coins = parseInt(body.querySelector('#fc-coins').value) || 0;
+      const level = parseInt(body.querySelector('#fc-level').value) || 1;
+      const res = await Cloud.ownerCreateFictional(coins, level, chosen);
+      if (res.error) { toastError(res.error); return; }
+      const fictionalNow = await Cloud.ownerListFictional();
+      D.save('coinswap.v2.fictional', fictionalNow || []);
+      toastSuccess('Fictional member created: ' + res.username);
+      drawOwner();
+    });
+    body.querySelectorAll('[data-fdel]').forEach(b => b.addEventListener('click', async () => {
+      const res = await Cloud.ownerDeleteFictional(b.dataset.fdel);
+      if (res.error) { toastError(res.error); return; }
+      toastSuccess('Deleted');
+      drawOwner();
+    }));
+  }
+
+  // ---------------- games / items / reports (existing features, kept) ----------------
+  function drawGames() {
+    const games = D.getGames();
+    body.innerHTML = `
+      <div class="card mb16" style="border-color:rgba(242,182,60,.3)">
+        <div class="row"><span style="color:var(--accent)">${icon('shield', 15)}</span>
+        <span class="small">The game catalog is defined in <code class="kbd">js/lib/games.js</code>. Games communicate progress through the CoinSwap bridge (see docs/GAME_INTEGRATION.md).</span></div>
+      </div>
+      ${games.map(g => `<div class="card row-between mb8">
+        <div><b>${g.name}</b> <span class="badge ${g.status}">${g.status}</span>${g.featured ? ' <span class="badge legendary">featured</span>' : ''}
+          <div class="tiny muted">${g.category || ''} · rewards up to ${g.coins || 0} / ${g.xp || 0} XP</div></div>
+        <div class="row">
+          <button class="btn ghost sm" data-toggle-status="${g.id}">${g.status === 'active' ? 'Set maintenance' : 'Activate'}</button>
+          <button class="btn ghost sm" data-toggle-featured="${g.id}">${g.featured ? 'Unfeature' : 'Feature'}</button>
+        </div>
+      </div>`).join('')}`;
+    body.querySelectorAll('[data-toggle-status]').forEach(b => b.addEventListener('click', () => {
+      const g = D.getGame(b.dataset.toggleStatus);
+      const ov = window.gameOverridesLoad();
+      ov[g.id] = Object.assign({}, ov[g.id], { status: g.status === 'active' ? 'maintenance' : 'active' });
+      window.gameOverridesSave(ov);
+      Cloud.log('admin_game_status', 'Set game "' + g.name + '" status to ' + ov[g.id].status, g.name, 'admin:games').catch(() => {});
+      drawGames();
+    }));
+    body.querySelectorAll('[data-toggle-featured]').forEach(b => b.addEventListener('click', () => {
+      const g = D.getGame(b.dataset.toggleFeatured);
+      const ov = window.gameOverridesLoad();
+      ov[g.id] = Object.assign({}, ov[g.id], { featured: !g.featured });
+      window.gameOverridesSave(ov);
+      Cloud.log('admin_game_feature', (ov[g.id].featured ? 'Featured' : 'Unfeatured') + ' game "' + g.name + '"', g.name, 'admin:games').catch(() => {});
+      drawGames();
+    }));
+  }
+
+  function drawItems() {
+    const items = D.getTable('shop_items');
+    body.innerHTML = `
+      <button class="btn primary mb16" id="add-item">+ Add shop item</button>
+      ${items.map(i => `<div class="card row-between mb8">
+        <div><b>${i.name}</b> <span class="badge ${i.rarity}">${i.rarity}</span>
+          <div class="tiny muted">${i.price} coins · ${i.category}</div></div>
+        <div class="row">
+          <button class="btn ghost sm" data-toggle-item="${i.id}">${i.available ? 'Hide' : 'Show'}</button>
+          <button class="btn danger sm" data-del-item="${i.id}">Delete</button>
+        </div>
+      </div>`).join('')}`;
+    body.querySelector('#add-item').addEventListener('click', () => {
+      const modal = openModal(`
+        <h2 class="mb16">Add shop item</h2>
+        <form id="item-form">
+          <div class="field"><label>Name</label><input class="input" name="name" required></div>
+          <div class="field"><label>Description</label><textarea class="textarea" name="description" rows="2"></textarea></div>
+          <div class="grid2">
+            <div class="field"><label>Price (coins)</label><input class="input" type="number" name="price" min="1" required></div>
+            <div class="field"><label>Rarity</label>
+              <select class="select" name="rarity">
+                <option>common</option><option>uncommon</option><option>rare</option><option>epic</option><option>legendary</option>
+              </select></div>
+          </div>
+          <div class="field"><label>Category</label><input class="input" name="category" value="cosmetic"></div>
+          <div class="row" style="justify-content:flex-end">
+            <button type="button" class="btn ghost" data-close>Cancel</button>
+            <button type="submit" class="btn primary">Add item</button>
+          </div>
+        </form>`);
+      modal.querySelector('#item-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const f = Object.fromEntries(new FormData(e.target));
+        D.insertRow('shop_items', { id: D.uidPrefixed('i'), ...f, price: Math.round(+f.price), available: true, permanent: true });
+        Cloud.log('item_add', 'Admin added shop item "' + f.name + '" at ' + f.price + ' coins', f.name, 'admin:items').catch(() => {});
+        closeModal();
+        toastSuccess('Item added!');
+        drawItems();
+      });
+    });
+    body.querySelectorAll('[data-toggle-item]').forEach(b => b.addEventListener('click', () => {
+      const i = D.getShopItem(b.dataset.toggleItem);
+      D.updateRow('shop_items', i.id, { available: !i.available });
+      drawItems();
+    }));
+    body.querySelectorAll('[data-del-item]').forEach(b => b.addEventListener('click', async () => {
+      if (await confirmDialog('Delete this item?')) { D.deleteRow('shop_items', b.dataset.delItem); drawItems(); }
+    }));
+  }
+
+  function drawReports() {
+    const reports = D.getAuditLog().filter(a => a.action === 'message_report');
+    body.innerHTML = reports.length
+      ? reports.map(r => `<div class="card mb8"><b>Message report</b>
+          <div class="tiny muted">${new Date(r.ts).toLocaleString()} · reporter: ${D.getProfileByUser(r.details?.reporter)?.username || 'unknown'}</div></div>`).join('')
+      : '<div class="empty-state">No reports to review.</div>';
+  }
+
+  // ---------------- tab wiring ----------------
+  const drawers = {
+    users: drawUsers, log: drawLog, lockdown: drawLockdown,
+    referrals: drawReferrals, owner: drawOwner,
+    games: drawGames, items: drawItems, reports: drawReports,
+  };
   el.querySelectorAll('#admin-tabs .tab').forEach(t => {
     t.addEventListener('click', () => {
       el.querySelectorAll('#admin-tabs .tab').forEach(x => x.classList.remove('active'));
       t.classList.add('active');
-      draw(t.dataset.tab);
+      body.innerHTML = '<div class="loading-skeleton"></div>';
+      drawers[t.dataset.tab]();
     });
   });
 
-  draw('users');
-}
+  drawUsers();
+};

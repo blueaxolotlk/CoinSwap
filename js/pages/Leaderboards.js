@@ -28,7 +28,17 @@ CSPages['leaderboards'] = async function (el) {
   }
 
   function draw(cat) {
-    const list = catKey(cat).slice(0, 25);
+    const idp = window.EIdentity;
+    let list = catKey(cat).slice(0, 25);
+    // fictional members (owner-created) join the board with inverted friend visibility
+    const viewerName = (D.getProfileByUser(session.id) || {}).username;
+    const fictional = idp ? EIdentity.fictionalForViewer(viewerName).map(f => ({
+      username: f.username, display_name: f.display_name || '', display_mode: 'name',
+      coins: f.coins, xp: f.xp, level: f.level, total_coins_earned: f.coins,
+      total_playtime_minutes: 0, role: 'member', user_id: 'fictional-' + f.id, _fictional: true,
+    })) : [];
+    const col = { coins: 'total_coins_earned', xp: 'xp', level: 'level', playtime: 'total_playtime_minutes' }[cat] || 'total_coins_earned';
+    list = list.concat(fictional).sort((a, b) => (b[col] || 0) - (a[col] || 0)).slice(0, 25);
     const el2 = el.querySelector('#lb-list');
     if (!list.length) { el2.innerHTML = '<div class="empty-state">No players yet.</div>'; return; }
     el2.innerHTML = list.map((p, i) => {
@@ -38,13 +48,15 @@ CSPages['leaderboards'] = async function (el) {
         : cat === 'level' ? 'Level ' + (p.level || 1)
         : (p.total_playtime_minutes || 0) + ' min';
       const isMe = p.user_id === session.id;
-      const followBtn = cloudMode && !isMe
+      const shown = idp ? idp.name(p) : p.username;
+      const roleBadge = idp ? idp.roleIcon(p, 12) : '';
+      const followBtn = cloudMode && !isMe && !p._fictional
         ? `<button class="btn ghost sm" data-follow="${p.username}" title="Follow ${p.username}">${icon('plus', 12)}</button>`
         : '';
       return `<div class="lb-row">
         <span class="lb-rank ${medal}">${i + 1}</span>
         <div class="avatar avatar-sm" style="background:var(--accent-soft);display:flex;align-items:center;justify-content:center">${(p.username || '?')[0].toUpperCase()}</div>
-        <div class="grow"><b>${p.username}</b>${isMe ? ' <span class="badge">you</span>' : ''}</div>
+        <div class="grow"><b>${idp ? idp.escHtml(shown) : p.username}</b>${roleBadge} <span class="tiny muted">@${idp ? idp.escHtml(p.username) : p.username}</span>${isMe ? ' <span class="badge">you</span>' : ''}</div>
         <span class="nowrap" style="font-weight:700">${value}</span>
         ${followBtn}
       </div>`;

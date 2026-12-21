@@ -48,8 +48,7 @@ document.addEventListener('click', function (e) {
 
 let patched = packed
   .replace(/location\.hash\.slice\(1\) \|\| '\/'/g, "window.__route || '/'")
-  .replace(/location\.hash = ''/g, "__setRoute('/')")
-  .replace(/location\.hash = (it\.dataset\.path|first\.dataset\.path|'#\/games')/g, '__setRoute($1)');
+  .replace(/location\.hash = ([^;\n]+);/g, '__setRoute($1);');
 if (patched.includes("location.hash = ")) {
   throw new Error('unpatched location.hash write remains in SVG build');
 }
@@ -64,7 +63,11 @@ const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" 
 <iframe id="test" style="position:fixed;top:0;left:0;width:100%;height:100%;border:none;margin:0;padding:0;overflow:hidden;"></iframe>
 <script>
 let encoded = "${b64}";
-document.getElementById("test").srcdoc = atob(encoded);
+// atob() gives a raw byte string; multi-byte UTF-8 characters would be
+// mangled if assigned directly. Decode bytes -> proper UTF-8 string first.
+let bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
+let html = new TextDecoder('utf-8').decode(bytes);
+document.getElementById("test").srcdoc = html;
 </${''}script>
 </body>
 </foreignObject>

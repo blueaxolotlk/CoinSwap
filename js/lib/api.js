@@ -7,10 +7,12 @@ const supabase = {
     if (!sb) return { data: { session: null } };
     return sb.auth.getSession();
   },
-  async signUp({ email, password, username }) {
+  async signUp({ email, password, username, name, referral }) {
     const sb = await getSupabase();
     if (!sb) return { data: null, error: { message: 'Supabase not configured — using local accounts. Register from the app instead.' } };
-    return sb.auth.signUp({ email, password, options: { data: { username } } });
+    const options = { data: { username, name } };
+    if (referral) options.data.referral = referral;
+    return sb.auth.signUp({ email, password, options });
   },
   async signInWithPassword({ email, password }) {
     const sb = await getSupabase();

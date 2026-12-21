@@ -33,6 +33,16 @@ async function handleRoute() {
     return;
   }
 
+  // Signup lockdown: pending accounts are gated out of the entire app
+  if (window.EIdentity) {
+    const meP = D.getProfileByUser(session.id);
+    if (meP && meP.status === 'pending' && typeof window.__renderPendingGate === 'function') {
+      shellRendered = false;
+      window.__renderPendingGate();
+      return;
+    }
+  }
+
   // Logged in -> shell (once)
   if (!shellRendered || !document.getElementById('app-shell')) {
     await renderShell(appEl);

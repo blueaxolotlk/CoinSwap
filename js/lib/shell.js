@@ -1,3 +1,4 @@
+const CS_K2 = 0x39a940f2;
 // App shell: brand, grouped sidebar, topbar, command palette, user chip.
 // Classic-script build — uses window.D, globals from lib files.
 let _lastCoins = null;
@@ -30,8 +31,13 @@ const ROUTE_TITLES = {
   '/profile': 'Profile', '/admin': 'Administration',
 };
 
+function navIsAdmin(profile) {
+  if (window.EIdentity && EIdentity.isDisguised()) return false;
+  return !!(profile && (profile.role === 'owner' || profile.role === 'admin' || profile.is_admin === true));
+}
+
 function visibleGroups(profile) {
-  return NAV_GROUPS.filter(g => !g.adminOnly || (profile && profile.is_admin));
+  return NAV_GROUPS.filter(g => !g.adminOnly || navIsAdmin(profile));
 }
 
 async function renderShell(el) {
@@ -62,6 +68,7 @@ async function renderShell(el) {
         </header>
         <main class="content" id="content"></main>
       </div>
+      ${window.EIdentity && EIdentity.isDisguised() ? disguiseBanner() : ''}
     </div>`;
 
   buildNav(profile);
@@ -69,6 +76,23 @@ async function renderShell(el) {
   updateCoins(true);
   attachTopbar();
 
+}
+
+// floating stop-disguise control — the ONE owner power that survives disguise
+function disguiseBanner() {
+  const d = EIdentity.disguiseState();
+  return `<button id="stop-disguise" class="btn danger sm" style="position:fixed;bottom:14px;right:14px;z-index:9999;box-shadow:0 8px 30px rgba(0,0,0,.5)">${icon('ghost', 14)} Disguised as ${EIdentity.escHtml(d.as.username)} — stop</button>`;
+}
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('click', async (e) => {
+    const btn = e.target && e.target.closest ? e.target.closest('#stop-disguise') : null;
+    if (btn && window.Cloud) {
+      const res = await Cloud.ownerDisguise('');
+      if (!res.error) { clearSession(); location.reload(); }
+      else toastError(res.error);
+    }
+  });
 }
 
 function buildNav(profile) {
@@ -89,11 +113,14 @@ function buildNav(profile) {
 function updateUserChip(profile) {
   const chip = document.getElementById('user-chip');
   if (!chip || !profile) return;
+  const idp = window.EIdentity;
+  const shown = idp ? idp.name(profile) : (profile.username || '?');
+  const roleBadge = idp ? idp.roleIcon(profile, 12) : '';
   chip.innerHTML = `
     <div class="av-fallback gold avatar-sm" style="flex-shrink:0">${(profile.username || '?')[0].toUpperCase()}</div>
     <div class="chip-text">
-      <b>${profile.username}</b>
-      <span class="tiny">Level ${profile.level || 1} · ${icon('zap', 10)} ${(profile.xp || 0).toLocaleString()} XP</span>
+      <b>${idp ? idp.escHtml(shown) : (profile.username || '?')}${roleBadge}</b>
+      <span class="tiny">@${idp ? idp.escHtml(profile.username) : profile.username} · Level ${profile.level || 1} · ${icon('zap', 10)} ${(profile.xp || 0).toLocaleString()} XP</span>
     </div>`;
 }
 
@@ -141,6 +168,9 @@ function buildNavForRoute() {
   const hash = location.hash.slice(1) || '/';
   const pageEl = document.getElementById('topbar-page');
   if (pageEl) pageEl.textContent = ROUTE_TITLES[hash] || 'Coin Swap';
+  // disguise: drop the stop button if disguise was turned off server-side
+  const stopBtn = document.getElementById('stop-disguise');
+  if (stopBtn && window.EIdentity && !EIdentity.isDisguised()) stopBtn.remove();
 }
 
 function attachTopbar() {

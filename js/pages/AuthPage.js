@@ -1,4 +1,5 @@
-// Authentication page: login, register, password reset (Supabase when configured).
+// Authentication page: login (email OR username), register (name + optional
+// referral code), password reset. Supabase-backed; respects signup lockdown.
 
 CSPages['auth'] = async function (el) {
   const sb = await getSupabase();
@@ -15,16 +16,18 @@ CSPages['auth'] = async function (el) {
           <button class="tab" data-tab="register">Register</button>
         </div>
         <form id="auth-form" novalidate>
-          <div class="field" data-only="register"><label>Username</label><input class="input" name="username" placeholder="CoolPlayer123"></div>
-          <div class="field"><label>Email</label><input class="input" type="email" name="email" placeholder="you@example.com"></div>
-          <div class="field"><label>Password</label><input class="input" type="password" name="password" placeholder="••••••••" minlength="6"></div>
+          <div class="field"><label>Email or username</label><input class="input" name="identifier" placeholder="you@example.com or your username" autocomplete="username"></div>
+          <div class="field" data-only="register"><label>Username</label><input class="input" name="username" placeholder="CoolPlayer123" maxlength="20"></div>
+          <div class="field" data-only="register"><label>Name</label><input class="input" name="name" placeholder="Alex" maxlength="24"></div>
+          <div class="field"><label>Password</label><input class="input" type="password" name="password" placeholder="••••••••••" minlength="10"></div>
+          <div class="field" data-only="register"><label>Referral code <span class="muted tiny">(optional)</span></label><input class="input" name="referral" placeholder="e.g. A3F9KQ" maxlength="15"></div>
           <button class="btn primary" type="submit" style="width:100%" id="auth-submit">Log in</button>
         </form>
         <div class="row-between mt16">
           <button class="btn ghost sm" id="forgot-btn">Forgot password?</button>
         </div>
         <p class="tiny muted mt16" style="text-align:center">
-          ${usingSupabase ? 'Accounts are secured by Supabase Auth.' : 'Local mode: accounts are stored on this device only. Connect Supabase in docs/SETUP.md for shared accounts.'}
+          ${usingSupabase ? 'Accounts are secured by Supabase Auth.' : 'Local mode: accounts are stored on this device only. Connect Supabase for shared accounts.'}
         </p>
       </div>
     </div>`;
@@ -40,66 +43,121 @@ CSPages['auth'] = async function (el) {
       mode = t.dataset.tab;
       submit.textContent = mode === 'login' ? 'Log in' : 'Create account';
       form.querySelectorAll('[data-only]').forEach(f => f.classList.toggle('hidden', mode !== 'register'));
+      form.querySelector('[name="identifier"]').previousElementSibling.textContent =
+        mode === 'login' ? 'Email or username' : 'Email';
+      if (mode === 'register') form.querySelector('[name="identifier"]').placeholder = 'you@example.com';
+      else form.querySelector('[name="identifier"]').placeholder = 'you@example.com or your username';
     });
   });
+
+  async function enterApp(user, opts) {
+    opts = opts || {};
+    if (window.Cloud) { try { await Cloud.pull(); } catch (e) {} }
+    // signup lockdown: a pending account must not enter the app
+    if (window.EIdentity) {
+      const p = D.getProfileByUser(user.id);
+      if (p && p.status === 'pending') {
+        renderPendingGate();
+        return true;
+      }
+    }
+    if (!opts.silent) toastSuccess(opts.welcome || 'Welcome to Coin Swap!');
+    return false;
+  }
+
+  function renderPendingGate() {
+    const appEl = document.getElementById('app');
+    appEl.innerHTML = `
+      <div class="auth-wrap"><div class="auth-card card" style="text-align:center">
+        <div class="auth-logo logo-mark">${window.logoMark ? logoMark(44) : ''}</div>
+        <h1 style="margin-bottom:.4rem">Approval needed</h1>
+        <p class="muted" style="margin-bottom:.6rem">Coin Swap is currently in <b>signup lockdown</b>.<br>
+        Your account was created successfully but is waiting for approval from an administrator.</p>
+        <div class="card mb16" style="background:rgba(255,159,67,.08);border-color:rgba(255,159,67,.4);text-align:left">
+          <div class="row">${icon('lock', 16)}<span class="small">You will be able to play as soon as an admin approves your account. Try logging in again later.</span></div>
+        </div>
+        <button class="btn ghost" id="gate-logout">Log out</button>
+      </div></div>`;
+    appEl.querySelector('#gate-logout').addEventListener('click', async () => {
+      await supabase.signOut().catch(() => {});
+      clearSession();
+      location.reload();
+    });
+  }
+  window.__renderPendingGate = renderPendingGate;
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const data = Object.fromEntries(new FormData(form));
     submit.disabled = true;
+    submit.textContent = mode === 'login' ? 'Logging in…' : 'Creating account…';
     try {
       if (usingSupabase) {
-        // Real Supabase auth
         if (mode === 'register') {
-          const res2 = await supabase.signUp({ email: data.email, password: data.password, username: data.username });
+          if (!data.email || !data.username || !data.name || !data.password) throw new Error('All fields are required');
+          if (data.password.length < 10) throw new Error('Password must be at least 10 characters');
+          const res2 = await supabase.signUp({ email: data.email.trim(), password: data.password, username: data.username.trim(), name: data.name.trim(), referral: (data.referral || '').trim() });
           if (res2.error) throw res2.error;
           if (res2.data?.session) {
-            // email confirmation disabled: the session comes back immediately
             const u = res2.data.session.user;
             setSessionUser({ id: u.id, email: u.email, username: u.user_metadata?.username || u.email.split('@')[0] });
-            if (window.Cloud) { try { await Cloud.pull(); } catch (e) {} }
-            toastSuccess('Welcome to Coin Swap!');
-            location.hash = '';
-            window.dispatchEvent(new Event('coinswap:refresh'));
+            const gated = await enterApp(u, { welcome: 'Welcome to Coin Swap!' });
+            if (!gated) { location.hash = ''; window.dispatchEvent(new Event('coinswap:refresh')); }
             return;
           }
           toastSuccess('Account created! You can now log in.');
           submit.disabled = false;
           return;
         }
-        const { data: res, error } = await supabase.signInWithPassword({ email: data.email, password: data.password });
+        // login: email OR username
+        let email = (data.identifier || '').trim();
+        if (email && !email.includes('@')) {
+          const lookup = await Cloud.loginLookup(email);
+          if (lookup.error) throw new Error(lookup.error);
+          email = lookup.email;
+        }
+        const { data: res, error } = await supabase.signInWithPassword({ email, password: data.password });
         if (error) throw error;
         setSessionUser({ id: res.user.id, email: res.user.email, username: res.user.user_metadata?.username || res.user.email.split('@')[0] });
-        if (window.Cloud) { try { await Cloud.pull(); } catch (e) {} }
+        const gated = await enterApp(res.user);
+        if (!gated) {
+          Cloud.log('login', 'Signed in', res.user.email, 'auth').catch(() => {});
+          location.hash = '';
+          window.dispatchEvent(new Event('coinswap:refresh'));
+        }
       } else {
-        // Local mode
+        // Local mode (offline fallback)
         if (mode === 'register') {
           const { user, error } = localSignUp(data);
           if (error) throw new Error(error);
           setSessionUser({ id: user.id, email: user.email, username: user.username });
         } else {
-          const { user, error } = localSignIn(data);
-          if (error) throw new Error(error);
+          const ident = (data.identifier || '').toLowerCase();
+          let user = D.getUserByEmail(ident);
+          if (!user) {
+            const byName = D.getUserByUsername(ident);
+            if (byName) user = byName;
+          }
+          if (!user || user.password !== data.password) throw new Error('Invalid credentials');
           setSessionUser({ id: user.id, email: user.email, username: user.username });
         }
+        toastSuccess('Welcome to Coin Swap!');
+        location.hash = '';
+        window.dispatchEvent(new Event('coinswap:refresh'));
       }
-      toastSuccess('Welcome to Coin Swap!');
-      location.hash = '';
-      const evt = new Event('coinswap:refresh');
-      window.dispatchEvent(evt);
     } catch (err) {
       toastError(err.message || 'Something went wrong');
     } finally {
       submit.disabled = false;
+      submit.textContent = mode === 'login' ? 'Log in' : 'Create account';
     }
   });
 
-
   el.querySelector('#forgot-btn').addEventListener('click', async () => {
-    const email = form.querySelector('[name="email"]').value.trim();
+    const email = form.querySelector('[name="identifier"]').value.trim();
     if (!email) { toastError('Enter your email first'); return; }
     const res = await supabase.resetPasswordForEmail(email);
     if (res?.error) toastError(res.error.message);
     else toastSuccess('Password reset email sent (requires Supabase mode)');
   });
-}
+};

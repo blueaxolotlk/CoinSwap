@@ -42,6 +42,18 @@ CSPages['profile'] = async function (el) {
         <div class="card mt16">
           <div class="section-title" style="margin-top:0">${icon('sliders', 16)} Settings</div>
           <div class="field">
+            <label>How people see your name (chat + everywhere)</label>
+            <select class="select" id="display-mode">
+              <option value="name" ${(p.display_mode || 'name') === 'name' ? 'selected' : ''}>Show my display name (click reveals username)</option>
+              <option value="username" ${p.display_mode === 'username' ? 'selected' : ''}>Show my username instead</option>
+            </select>
+          </div>
+          <div class="field" id="display-name-field" style="${(p.display_mode || 'name') === 'name' ? '' : 'display:none'}">
+            <label>Your display name</label>
+            <input class="input" id="display-name" value="${p.display_name || ''}" maxlength="24" placeholder="How your name appears">
+          </div>
+          ${p.role === 'owner' || p.role === 'admin' ? `<label class="row" style="padding:6px 0"><input type="checkbox" id="set-hide-badge" ${p.hide_admin_badge ? 'checked' : ''}> <span class="small">Hide my Admin badge (appear as a normal member)</span></label>` : ''}
+          <div class="field">
             <label>Theme</label>
             <select class="select" id="theme-select">
               <option value="dark" ${getStoredTheme() === 'dark' ? 'selected' : ''}>Dark (default)</option>
@@ -52,6 +64,23 @@ CSPages['profile'] = async function (el) {
           <label class="row" style="padding:6px 0"><input type="checkbox" id="set-public" ${settings.profile_public !== false ? 'checked' : ''}> <span class="small">Public profile</span></label>
           <label class="row" style="padding:6px 0"><input type="checkbox" id="set-online" ${settings.show_online !== false ? 'checked' : ''}> <span class="small">Show online status</span></label>
           <label class="row" style="padding:6px 0"><input type="checkbox" id="set-activity" ${settings.show_activity !== false ? 'checked' : ''}> <span class="small">Show public activity</span></label>
+        </div>
+
+        <div class="card mt16" id="referral-card" style="display:none">
+          <div class="section-title" style="margin-top:0">${icon('gift', 16)} Referrals</div>
+          <p class="tiny muted">Share your code — when someone registers with it, you get <b style="color:var(--gold)">250 coins</b>.</p>
+          <div class="row mb8">
+            <input class="input mono" id="my-referral" readonly style="letter-spacing:.3em;font-weight:700" placeholder="…">
+            <button class="btn primary sm" id="copy-referral">Copy</button>
+          </div>
+          <div class="field">
+            <label>Want a custom code? (owner approval required)</label>
+            <div class="row">
+              <input class="input" id="custom-code" maxlength="15" placeholder="e.g. FLYHIGH">
+              <button class="btn ghost sm" id="request-custom">Request</button>
+            </div>
+            <div class="tiny muted mt8" id="custom-status"></div>
+          </div>
         </div>
       </div>
     </div>`;
@@ -67,6 +96,71 @@ CSPages['profile'] = async function (el) {
       toastSuccess('Setting saved');
     });
   });
+
+  // ---------- identity display setting ----------
+  const cloudOn = window.Cloud && await Cloud.active();
+  const dmSelect = el.querySelector('#display-mode');
+  if (dmSelect) {
+    dmSelect.addEventListener('change', () => {
+      el.querySelector('#display-name-field').style.display = dmSelect.value === 'name' ? '' : 'none';
+    });
+    dmSelect.addEventListener('change', async () => {
+      const dn = el.querySelector('#display-name') ? el.querySelector('#display-name').value.trim() : (p.display_name || '');
+      if (cloudOn) {
+        const res = await Cloud.setDisplay(dmSelect.value, dn);
+        if (res.error) { toastError(res.error); return; }
+      } else {
+        D.updateProfile(p.id, { display_mode: dmSelect.value, display_name: dn });
+      }
+      toastSuccess('Identity display updated — applies everywhere');
+      window.dispatchEvent(new Event('coinswap:refresh'));
+    });
+    el.querySelector('#display-name').addEventListener('change', async () => {
+      const dn = el.querySelector('#display-name').value.trim();
+      if (cloudOn) {
+        const res = await Cloud.setDisplay(dmSelect.value, dn);
+        if (res.error) { toastError(res.error); return; }
+      } else {
+        D.updateProfile(p.id, { display_name: dn });
+      }
+      toastSuccess('Display name saved');
+      window.dispatchEvent(new Event('coinswap:refresh'));
+    });
+  }
+
+  // ---------- admin badge toggle (admins only) ----------
+  const hb = el.querySelector('#set-hide-badge');
+  if (hb) hb.addEventListener('change', async () => {
+    if (cloudOn) {
+      const res = await Cloud.setHideBadge(hb.checked);
+      if (res.error) { toastError(res.error); return; }
+    } else {
+      D.updateProfile(p.id, { hide_admin_badge: hb.checked });
+    }
+    toastSuccess(hb.checked ? 'Admin badge hidden' : 'Admin badge visible');
+    window.dispatchEvent(new Event('coinswap:refresh'));
+  });
+
+  // ---------- referral section (cloud only) ----------
+  const refCard = el.querySelector('#referral-card');
+  if (refCard && cloudOn) {
+    refCard.style.display = '';
+    const codeRes = await Cloud.getMyReferralCode();
+    if (codeRes.ok) el.querySelector('#my-referral').value = codeRes.code;
+    el.querySelector('#copy-referral').addEventListener('click', async () => {
+      const code = el.querySelector('#my-referral').value;
+      try { await navigator.clipboard.writeText(code); toastSuccess('Code ' + code + ' copied!'); }
+      catch (e) { prompt('Your referral code:', code); }
+    });
+    el.querySelector('#request-custom').addEventListener('click', async () => {
+      const code = el.querySelector('#custom-code').value.trim();
+      if (!code) { toastError('Type the custom code you want'); return; }
+      const res = await Cloud.requestCustomCode(code);
+      if (res.error) { toastError(res.error); return; }
+      el.querySelector('#custom-status').textContent = 'Requested "' + res.code + '" — waiting for owner approval.';
+      toastSuccess('Custom code requested');
+    });
+  }
 
   el.querySelector('#edit-btn').addEventListener('click', () => {
     const modal = openModal(`

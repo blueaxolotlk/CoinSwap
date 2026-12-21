@@ -72,6 +72,12 @@ window.Cloud = {
     this._pid = prof.id;
     localStorage.setItem('coinswap.v2.cloudpid.' + u.id, prof.id);
 
+    // owner's fictional members (cache for identity merge)
+    if (prof.role === 'owner') {
+      const fictional = await this.ownerListFictional().catch(() => []);
+      D.save('coinswap.v2.fictional', fictional || []);
+    }
+
     // ensure a local user + profile row exists, then merge cloud values
     if (!D.getUser(u.id)) {
       D.insertRow('users', { id: u.id, email: prof.email || u.email, password: null, username: prof.username, created_at: prof.created_at || D.nowISO() });
@@ -80,15 +86,22 @@ window.Cloud = {
     if (!local) {
       D.insertRow('profiles', {
         id: u.id, user_id: u.id, username: prof.username, email: prof.email, bio: prof.bio || '',
-        coins: prof.coins, xp: prof.xp, level: prof.level, is_admin: !!prof.is_admin, avatar: prof.avatar || '',
-        total_playtime_minutes: 0, total_coins_earned: prof.total_coins_earned || 0, total_games_played: 0,
+        coins: prof.coins, xp: prof.xp, level: prof.level, is_admin: !!prof.is_admin,
+        role: prof.role || 'member', display_name: prof.display_name || '',
+        display_mode: prof.display_mode || 'name', hide_admin_badge: !!prof.hide_admin_badge,
+        status: prof.status || 'active', disguise_as: prof.disguise_as || null,
+        avatar: prof.avatar || '', total_playtime_minutes: 0,
+        total_coins_earned: prof.total_coins_earned || 0, total_games_played: 0,
         settings: { profile_public: true, show_online: true, show_activity: true },
         created_at: prof.created_at || D.nowISO(),
       });
     } else {
       D.updateProfile(local.id, {
-        username: prof.username, bio: prof.bio || prof.bio === null ? (prof.bio || '') : local.bio,
-        coins: prof.coins, xp: prof.xp, level: prof.level, is_admin: !!prof.is_admin,
+        username: prof.username, coins: prof.coins, xp: prof.xp, level: prof.level,
+        is_admin: !!prof.is_admin, role: prof.role || 'member',
+        display_name: prof.display_name || '', display_mode: prof.display_mode || 'name',
+        hide_admin_badge: !!prof.hide_admin_badge, status: prof.status || 'active',
+        disguise_as: prof.disguise_as || null,
         total_coins_earned: prof.total_coins_earned || 0,
       });
     }
@@ -211,6 +224,225 @@ window.Cloud = {
     if (!targets.length) return [];
     const { data: profs } = await sb.from('profiles').select('*').in('id', targets);
     return profs || [];
+  },
+
+  // ---------- activity log (client-reported meaningful actions) ----------
+  async log(action, description, target, link) {
+    await this.fire(async () => {
+      const sb = await this.sb();
+      await sb.rpc('app_client_log', {
+        p_action: String(action || 'event').slice(0, 40),
+        p_description: String(description || '').slice(0, 500),
+        p_target: String(target || '').slice(0, 120),
+        p_link: String(link || '').slice(0, 200),
+      });
+    });
+  },
+
+  // ---------- referrals ----------
+  async getMyReferralCode() {
+    const sb = await this.sb();
+    const { data, error } = await sb.rpc('app_get_my_referral_code');
+    if (error) return { error: error.message };
+    return { ok: true, code: data };
+  },
+  async requestCustomCode(code) {
+    const sb = await this.sb();
+    const { data, error } = await sb.rpc('app_request_custom_code', { p_code: code });
+    if (error) return { error: error.message };
+    return { ok: true, code: data.code };
+  },
+
+  // ---------- login by username (email-or-username login) ----------
+  async loginLookup(username) {
+    const sb = await this.sb();
+    const { data, error } = await sb.rpc('app_login_lookup', { p_username: username });
+    if (error) return { error: error.message };
+    return { ok: true, email: data };
+  },
+
+  // ---------- display / badge settings ----------
+  async setDisplay(mode, displayName) {
+    const sb = await this.sb();
+    const { data, error } = await sb.rpc('app_set_display', { p_mode: mode, p_display_name: displayName || null });
+    if (error) return { error: error.message };
+    const session = getSessionUser();
+    const p = session && D.getProfileByUser(session.id);
+    if (p) D.updateProfile(p.id, { display_mode: data.mode, display_name: displayName !== undefined && displayName !== null ? displayName : (p.display_name || '') });
+    return { ok: true, mode: data.mode };
+  },
+
+  // ---------- economy: gifts + selling ----------
+  async giftCoins(targetUsername, amount, message) {
+    const sb = await this.sb();
+    const { data, error } = await sb.rpc('app_gift_coins', { p_target: targetUsername, p_amount: Math.round(amount), p_message: message || '' });
+    if (error) return { error: error.message };
+    this._reconcile({ coins: data.coins, xp: null, level: null });
+    return { ok: true };
+  },
+  async sellItem(inventoryId) {
+    const sb = await this.sb();
+    const { data, error } = await sb.rpc('app_sell_item', { p_inventory_id: inventoryId });
+    if (error) return { error: error.message };
+    this._reconcile({ coins: data.coins, xp: null, level: null });
+    return { ok: true, refund: data.refund, item: data.item };
+  },
+
+  // ---------- chat: groups (max 10) + DMs ----------
+  async chatMySpaces() {
+    const sb = await this.sb();
+    const { data, error } = await sb.rpc('app_chat_my_spaces');
+    if (error) return [];
+    return data || [];
+  },
+  async chatCreateDm(username) {
+    const sb = await this.sb();
+    const { data, error } = await sb.rpc('app_chat_create_dm', { p_target_username: username });
+    if (error) return { error: error.message };
+    return { ok: true, space_id: data.space_id };
+  },
+  async chatCreateGroup(title, usernames) {
+    const sb = await this.sb();
+    const { data, error } = await sb.rpc('app_chat_create_group', { p_title: title, p_members: usernames || [] });
+    if (error) return { error: error.message };
+    return { ok: true, space_id: data.space_id, members: data.members };
+  },
+  async chatFetchMsgs(spaceId) {
+    const sb = await this.sb();
+    const { data, error } = await sb.from('chat_msgs').select('*').eq('space_id', spaceId).order('created_at', { ascending: true }).limit(300);
+    if (error) return [];
+    return data || [];
+  },
+  async chatSend(spaceId, body, replyTo) {
+    const sb = await this.sb();
+    const pid = await this.profileId();
+    const ins = { space_id: spaceId, sender: pid, body };
+    if (replyTo) ins.reply_to = replyTo;
+    const { data, error } = await sb.from('chat_msgs').insert(ins).select().single();
+    if (error) return { error: error.message };
+    return { ok: true, msg: data };
+  },
+  async chatEdit(msgId, body) {
+    const sb = await this.sb();
+    const { error } = await sb.from('chat_msgs').update({ body, edited_at: new Date().toISOString() }).eq('id', msgId);
+    if (error) return { error: error.message };
+    return { ok: true };
+  },
+  async chatDelete(msgId) {
+    const sb = await this.sb();
+    const { error } = await sb.from('chat_msgs').update({ deleted: true, body: 'message deleted' }).eq('id', msgId);
+    if (error) return { error: error.message };
+    return { ok: true };
+  },
+  async chatEditGlobal(msgId, body) {
+    const sb = await this.sb();
+    const { error } = await sb.from('messages').update({ text: body, edited_at: new Date().toISOString() }).eq('id', msgId);
+    if (error) return { error: error.message };
+    return { ok: true };
+  },
+  async chatDeleteGlobal(msgId) {
+    const sb = await this.sb();
+    const { error } = await sb.from('messages').update({ deleted: true, text: 'message deleted' }).eq('id', msgId);
+    if (error) return { error: error.message };
+    return { ok: true };
+  },
+
+  // ---------- admin: lockdown / log / users / roles ----------
+  async adminSetLockdown(on) {
+    const sb = await this.sb();
+    const { data, error } = await sb.rpc('app_admin_set_lockdown', { p_on: !!on });
+    if (error) return { error: error.message };
+    return { ok: true, deleted: data.deleted_pending, lockdown: data.lockdown };
+  },
+  async lockdownState() {
+    const sb = await this.sb();
+    const { data } = await sb.from('site_settings').select('value').eq('key', 'signup_lockdown').maybeSingle();
+    return (data && data.value === 'on');
+  },
+  async adminGetLog(opts) {
+    const sb = await this.sb();
+    const o = opts || {};
+    const { data, error } = await sb.rpc('app_admin_get_log', {
+      p_limit: o.limit || 300, p_offset: o.offset || 0,
+      p_action: o.action || null, p_query: o.query || null,
+      p_from: o.from || null, p_to: o.to || null,
+      p_sort: o.sort || 'at', p_dir: o.dir || 'desc',
+    });
+    if (error) return { error: error.message };
+    return { rows: data || [] };
+  },
+  async adminUsers() {
+    const sb = await this.sb();
+    const { data, error } = await sb.rpc('app_admin_users');
+    if (error) return { error: error.message };
+    return { users: data || [] };
+  },
+  async adminSetRole(username, role) {
+    const sb = await this.sb();
+    const { error } = await sb.rpc('app_admin_set_role', { p_username: username, p_role: role });
+    if (error) return { error: error.message };
+    return { ok: true };
+  },
+  async adminDeleteUser(username) {
+    const sb = await this.sb();
+    const { error } = await sb.rpc('app_admin_delete_user', { p_username: username });
+    if (error) return { error: error.message };
+    return { ok: true };
+  },
+  async adminApproveCode(code, ok) {
+    const sb = await this.sb();
+    const { error } = await sb.rpc('app_admin_set_code_approval', { p_code: code, p_ok: ok });
+    if (error) return { error: error.message };
+    return { ok: true };
+  },
+  async adminListCodes() {
+    const sb = await this.sb();
+    const { data, error } = await sb.rpc('app_admin_list_codes');
+    if (error) return { error: error.message };
+    return { codes: data || [] };
+  },
+  async setHideBadge(hide) {
+    const sb = await this.sb();
+    const { error } = await sb.rpc('app_set_hide_badge', { p_hide: hide });
+    if (error) return { error: error.message };
+    const session = getSessionUser();
+    const p = session && D.getProfileByUser(session.id);
+    if (p) D.updateProfile(p.id, { hide_admin_badge: !!hide });
+    return { ok: true };
+  },
+
+  // ---------- owner: disguise + fictional members ----------
+  async ownerDisguise(username) {
+    const sb = await this.sb();
+    const { data, error } = await sb.rpc('app_owner_disguise', { p_username: username || '' });
+    if (error) return { error: error.message };
+    return { ok: true, disguised: data.disguised, as: data.as };
+  },
+  async ownerCreateFictional(coins, level, friends) {
+    const sb = await this.sb();
+    const { data, error } = await sb.rpc('app_owner_create_fictional', { p_coins: Math.round(coins || 0), p_level: Math.round(level || 1), p_friends: friends || [] });
+    if (error) return { error: error.message };
+    return { ok: true, username: data.username };
+  },
+  async ownerListFictional() {
+    const sb = await this.sb();
+    const { data, error } = await sb.rpc('app_owner_list_fictional');
+    if (error) return [];
+    return data || [];
+  },
+  async ownerDeleteFictional(id) {
+    const sb = await this.sb();
+    const { error } = await sb.rpc('app_owner_delete_fictional', { p_id: id });
+    if (error) return { error: error.message };
+    return { ok: true };
+  },
+
+  // ---------- profile card (popup) ----------
+  async profileCard(username) {
+    const sb = await this.sb();
+    const { data, error } = await sb.rpc('app_profile_card', { p_username: username });
+    if (error || !data) return null;
+    return data;
   },
 
   // ---------- fire-and-forget mirrors ----------
