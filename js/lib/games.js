@@ -189,6 +189,18 @@ window.GAME_CATALOG = [
     instructions: 'Arrows / WASD to drive. Lose the cops, keep the cash.',
     coins: 50, xp: 25,
   },
+  {
+    id: 'g-escaperoad', name: 'Escape Road', description: 'The original getaway: bank job done, now DRIVE.',
+    url: 'games/escape-road/index.html', art: 'flag', category: 'Driving',
+    instructions: 'Arrows / WASD to drive. Escape the police chase.',
+    coins: 50, xp: 25,
+  },
+  {
+    id: 'g-flappydunk', name: 'Flappy Dunk', description: 'Flappy Bird meets basketball: swoop through hoops.',
+    url: 'games/flappy-dunk/index.html', art: 'ball', category: 'Arcade',
+    instructions: 'Tap to flap. Swoop the ball through as many hoops as you can.',
+    coins: 35, xp: 18,
+  },
 ];
 
 // Persisted admin overrides: { gameId: { status, featured } }
