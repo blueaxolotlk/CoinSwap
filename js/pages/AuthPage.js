@@ -17,10 +17,10 @@ CSPages['auth'] = async function (el) {
         </div>
         <form id="auth-form" novalidate>
           <div class="field"><label>Email or username</label><input class="input" name="identifier" placeholder="you@example.com or your username" autocomplete="username"></div>
-          <div class="field" data-only="register"><label>Username</label><input class="input" name="username" placeholder="CoolPlayer123" maxlength="20"></div>
-          <div class="field" data-only="register"><label>Name</label><input class="input" name="name" placeholder="Alex" maxlength="24"></div>
+          <div class="field hidden" data-only="register"><label>Username</label><input class="input" name="username" placeholder="CoolPlayer123" maxlength="20"></div>
+          <div class="field hidden" data-only="register"><label>Name</label><input class="input" name="name" placeholder="Alex" maxlength="24"></div>
           <div class="field"><label>Password</label><input class="input" type="password" name="password" placeholder="••••••••••" minlength="10"></div>
-          <div class="field" data-only="register"><label>Referral code <span class="muted tiny">(optional)</span></label><input class="input" name="referral" placeholder="e.g. A3F9KQ" maxlength="15"></div>
+          <div class="field hidden" data-only="register"><label>Referral code <span class="muted tiny">(optional)</span></label><input class="input" name="referral" placeholder="e.g. A3F9KQ" maxlength="15"></div>
           <button class="btn primary" type="submit" style="width:100%" id="auth-submit">Log in</button>
         </form>
         <div class="row-between mt16">
