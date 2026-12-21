@@ -39,6 +39,73 @@ CSPages['games'] = async function (el) {
   });
 }
 
+// ============================================================
+// Game loading + sanitization gauntlet.
+// Every game passes through this before it renders:
+//   1. trackers / ad scripts are stripped from the HTML
+//   2. external ad/tracking iframes are stripped
+//   3. window.open popups are dead-ended
+//   4. external links / _blank targets are neutralized
+//   5. a <base> tag keeps relative assets working from any origin
+// (file:// mode loads games directly since fetch is blocked there)
+// ============================================================
+const TRACKER_RE = [
+  /<script[^>]+(?:adsbygoogle|pagead2|googlesyndication|google-analytics|googletagmanager|gtag\(|hotjar|clarity\.ms|facebook\.com[\/\\]tr|connect\.facebook\.net|analytics)[^>]*>[\s\S]*?<\/script>/gi,
+  /<script[^>]+src="https?:[^"]*(?:adsbygoogle|pagead2|googlesyndication|google-analytics|googletagmanager|gtag|hotjar|clarity\.ms|facebook|analytics)[^"]*"[^>]*>\s*<\/script>/gi,
+  /<noscript[^>]*>\s*<img[^>]+facebook\.com[\/\\]tr[^>]*>\s*<\/noscript>/gi,
+  /<img[^>]+facebook\.com[\/\\]tr[^>]*>/gi,
+  /<ins[^>]+adsbygoogle[^>]*>[\s\S]*?<\/ins>/gi,
+  /<script[^>]*>[^<]*google_ad_client[\s\S]*?<\/script>/gi,
+  /<iframe[^>]+src="https?:\/\/(?!localhost)[^"]*"[^>]*>[\s\S]*?<\/iframe>/gi,
+];
+
+const GAME_SHIM = [
+  '<script>(function(){',
+  'window.open=function(){return null;};',
+  "document.addEventListener('click',function(e){",
+  "  var a=e.target&&e.target.closest?e.target.closest('a'):null;",
+  '  if(!a)return;',
+  "  var h=a.getAttribute('href')||'';",
+  "  if(a.target==='_blank'||/^https?:\\/\\//i.test(h)){e.preventDefault();e.stopPropagation();}",
+  '},true);',
+  '})();</' + 'script>',
+].join('\n');
+
+async function loadGameIntoFrame(g, frame) {
+  if (location.protocol === 'file:') {
+    frame.src = g.url; // relative src works in the local folder tree
+    return;
+  }
+  try {
+    const res = await fetch(g.url, { cache: 'no-cache' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    let html = await res.text();
+    for (const re of TRACKER_RE) html = html.replace(re, '');
+    // game-relative base: rewrite absolute paths that would escape the game
+    // folder and accidentally load the Coin Swap app inside the game frame
+    html = html.replace(/\b(src|href)=("|')\/(?!\/)/g, '$1=$2./');
+    // resolve against the nearest real http(s) page (srcdoc frames see
+    // about:srcdoc as their own location)
+    let pageUrl = location.href;
+    try {
+      let win = window;
+      while (win && (!/^https?:/.test(pageUrl))) {
+        win = win.parent;
+        if (win && win.location) pageUrl = win.location.href;
+      }
+    } catch (e) { /* cross-origin: fall through */ }
+    const base = new URL(g.url, pageUrl);
+    base.pathname = base.pathname.replace(/[^/]*$/, '');
+    const head = '<base href="' + base.href + '">' + GAME_SHIM;
+    if (/<head[^>]*>/i.test(html)) html = html.replace(/<head[^>]*>/i, (m) => m + head);
+    else html = head + html;
+    frame.srcdoc = html;
+  } catch (e) {
+    frame.srcdoc = '<body style="font-family:sans-serif;background:#0a0c11;color:#edf0f6;display:flex;align-items:center;justify-content:center;height:100vh;margin:0"><div style="text-align:center"><h2>Game failed to load</h2><p>' +
+      String(e.message || e).replace(/[<>&]/g, '') + '</p></div></body>';
+  }
+}
+
 function launch(el, gameId) {
   const session = getSessionUser();
   const g = D.getGame(gameId);
@@ -63,6 +130,7 @@ function launch(el, gameId) {
 
   D.incrementGamesPlayed(session.id);
   E.checkFirstGameAchievement(session.id);
+  loadGameIntoFrame(g, modal.querySelector('#game-frame'));
   const startedAt = Date.now();
 
   // playtime heartbeat every 60s while the modal is open (meaningful activity)

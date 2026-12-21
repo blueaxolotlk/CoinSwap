@@ -20,13 +20,72 @@
 // names, URLs and rewards.
 
 window.GAME_CATALOG = [
-  // (empty for now — real games will be added here after owner testing)
-  // To add a game, copy this template:
-  // {
-  //   id: 'g-1', name: 'Game Name', description: 'One-line pitch',
-  //   url: 'https://...', art: 'rocket', category: 'Arcade',
-  //   instructions: 'How to play', coins: 50, xp: 20,
-  // },
+  {
+    id: 'g-2048', name: '2048', description: 'Slide tiles and merge numbers to reach 2048.',
+    url: 'games/2048/index.html', art: 'dice', category: 'Puzzle',
+    instructions: 'Arrow keys or swipe to slide tiles. Merge equal numbers.',
+    coins: 30, xp: 15,
+  },
+  {
+    id: 'g-cookie', name: 'Cookie Clicker', description: 'Bake cookies, buy upgrades, ascend. The classic idle game.',
+    url: 'games/cookieclicker-gh-pages/index.html', art: 'coin', category: 'Idle',
+    instructions: 'Click the big cookie. Buy buildings and upgrades with your cookies.',
+    coins: 25, xp: 12,
+  },
+  {
+    id: 'g-doodle', name: 'Doodle Jump', description: 'Bounce ever upward on springs and platforms. Don\u2019t fall!',
+    url: 'games/doodle-jump/index.html', art: 'rocket', category: 'Arcade',
+    instructions: 'Left/right arrows (or A/D) to steer. Bounce on platforms, avoid monsters.',
+    coins: 40, xp: 20,
+  },
+  {
+    id: 'g-drivemad', name: 'Drive Mad', description: 'Physics driving mayhem over wild obstacle courses.',
+    url: 'games/drivemad/drivemad.html', art: 'flag', category: 'Driving',
+    instructions: 'Up/W to accelerate, Down/S to reverse. Reach the finish flag without flipping.',
+    coins: 50, xp: 25,
+  },
+  {
+    id: 'g-flappy', name: 'Flappy Bird', description: 'One tap, one bird, endless pipes. How far can you get?',
+    url: 'games/flappy-bird/index.html', art: 'ball', category: 'Arcade',
+    instructions: 'Click, tap, or press Space to flap. Squeeze through the pipe gaps.',
+    coins: 35, xp: 18,
+  },
+  {
+    id: 'g-idlebreak', name: 'Idle Breakout', description: 'Break bricks with balls you buy, upgrade and clone.',
+    url: 'games/idle-breakout/index.html', art: 'target', category: 'Idle',
+    instructions: 'Click bricks to break them. Earn money, buy better balls, let them farm.',
+    coins: 25, xp: 12,
+  },
+  {
+    id: 'g-ngon', name: 'n-gon', description: 'Shape-shifting arena survival against endless polygon enemies.',
+    url: 'games/n-gon/index.html', art: 'shield', category: 'Action',
+    instructions: 'WASD to move, mouse to aim and shoot. Survive as long as you can.',
+    coins: 55, xp: 28,
+  },
+  {
+    id: 'g-paperio', name: 'Paper.io 2', description: 'Claim territory, cut off rivals, don\u2019t get cut yourself.',
+    url: 'games/paperio2/index.html', art: 'frame', category: 'Multiplayer',
+    instructions: 'Steer with the mouse. Loop back to your zone to claim the area you traced.',
+    coins: 45, xp: 22,
+  },
+  {
+    id: 'g-retrobowl', name: 'Retro Bowl', description: 'Coach your franchise to glory in pixel-art football.',
+    url: 'games/retro-bowl/index.html', art: 'trophy', category: 'Sports',
+    instructions: 'Manage the roster, call plays, throw with a drag of the mouse.',
+    coins: 60, xp: 30,
+  },
+  {
+    id: 'g-spacebar', name: 'Spacebar Clicker', description: 'One-button idling: mash the spacebar, buy helpers, repeat.',
+    url: 'games/spacebarclicker.html', art: 'zap', category: 'Idle',
+    instructions: 'Press Space to earn clicks. Spend them on auto-clickers and upgrades.',
+    coins: 25, xp: 12,
+  },
+  {
+    id: 'g-sticklife', name: 'Stickman Life', description: 'Live a stickman\u2019s life: study, work, and level up.',
+    url: 'games/stickmanlife.html', art: 'users', category: 'Sim',
+    instructions: 'Follow the on-screen prompts to live your stickman life.',
+    coins: 30, xp: 15,
+  },
 ];
 
 // Persisted admin overrides: { gameId: { status, featured } }
