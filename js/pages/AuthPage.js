@@ -94,9 +94,9 @@ CSPages['auth'] = async function (el) {
     try {
       if (usingSupabase) {
         if (mode === 'register') {
-          if (!data.email || !data.username || !data.name || !data.password) throw new Error('All fields are required');
+          if (!data.identifier || !data.username || !data.name || !data.password) throw new Error('All fields are required');
           if (data.password.length < 10) throw new Error('Password must be at least 10 characters');
-          const res2 = await supabase.signUp({ email: data.email.trim(), password: data.password, username: data.username.trim(), name: data.name.trim(), referral: (data.referral || '').trim() });
+          const res2 = await supabase.signUp({ email: data.identifier.trim(), password: data.password, username: data.username.trim(), name: data.name.trim(), referral: (data.referral || '').trim() });
           if (res2.error) throw res2.error;
           if (res2.data?.session) {
             const u = res2.data.session.user;

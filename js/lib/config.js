@@ -50,17 +50,28 @@ function __csDecode() {
   }
 }
 
-const __decoded = __csDecode() || {
-  envs: {},
-  activeEnv: 'production',
-};
+let __decoded = null;
+function decodedConfig() {
+  if (__decoded) return __decoded;
+  __decoded = __csDecode() || { envs: {}, activeEnv: 'production' };
+  // fall back to the last good config from a previous visit
+  if (!__decoded.envs || !__decoded.envs[__decoded.activeEnv]) {
+    try {
+      const raw = localStorage.getItem('coinswap.config.v2.env');
+      if (raw) __decoded = JSON.parse(raw);
+    } catch (e) {}
+  } else {
+    try { localStorage.setItem('coinswap.config.v2.env', JSON.stringify(__decoded)); } catch (e) {}
+  }
+  return __decoded;
+}
 
 const CONFIG = {
-  // resolved from the encoded platform configuration
-  supabaseUrl: (__decoded.envs[__decoded.activeEnv] || {}).url || '',
-  supabaseKey: (__decoded.envs[__decoded.activeEnv] || {}).anon || '',
-  envs: __decoded.envs || {},
-  activeEnv: __decoded.activeEnv || 'production',
+  // resolved lazily (the second key half lives in shell.js, loaded after this file)
+  get supabaseUrl() { const d = decodedConfig(); return (d.envs[d.activeEnv] || {}).url || ''; },
+  get supabaseKey() { const d = decodedConfig(); return (d.envs[d.activeEnv] || {}).anon || ''; },
+  get envs() { return decodedConfig().envs || {}; },
+  get activeEnv() { return decodedConfig().activeEnv || 'production'; },
   features: {
     chat: true,
     marketplace: true,
