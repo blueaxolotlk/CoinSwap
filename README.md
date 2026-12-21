@@ -140,3 +140,10 @@ Rotate them from the Supabase dashboard → Access Tokens if one is ever exposed
 2. Apply SQL to staging (Account 2, ref `agnplvzvoqmjdlirsamv`) via its dashboard SQL editor
 3. Test the app against staging: edit `js/lib/config.js` to the staging URL + its anon key
 4. When green: apply the same SQL to production (Account 1) and rebuild the config values
+
+## File size rule of thumb
+
+Every file must stay **under 25 MB**. jsDelivr refuses to serve anything over
+20 MB, so `index.svg` really has to stay under **20 MB**. The build script
+enforces this: it fails above 25 MB and warns at 20 MB. If a file gets too
+big, shorten it (minify JS/CSS, trim comments) rather than splitting it.

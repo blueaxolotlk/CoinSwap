@@ -85,3 +85,14 @@ document.getElementById("test").srcdoc = html;
 
 fs.writeFileSync(path.join(root, 'index.svg'), svg);
 console.log('index.svg written: ' + (svg.length / 1024).toFixed(1) + ' KB (html ' + (patched.length / 1024).toFixed(1) + ' KB)');
+
+// RULE OF THUMB: every file must stay under 25 MB. jsDelivr hard-fails files
+// over 20 MB (the CDN simply won't serve them), so that's the real ceiling —
+// if a file gets too big, shorten/minify it rather than splitting it.
+const MB = svg.length / (1024 * 1024);
+if (MB > 25) {
+  throw new Error('index.svg is ' + MB.toFixed(1) + ' MB — over the 25 MB rule. Shorten it (minify JS/CSS, trim comments) before publishing.');
+}
+if (MB > 20) {
+  console.warn('WARNING: index.svg is ' + MB.toFixed(1) + ' MB — jsDelivr will NOT serve files over 20 MB. Shorten the app before publishing.');
+}
