@@ -16,6 +16,8 @@ const PAGES = {
   '/leaderboards': 'leaderboards',
   '/notifications': 'notifications',
   '/profile': 'profile',
+  '/announcements': 'announcements',
+  '/settings': 'settings',
   '/admin': 'admin',
 };
 
@@ -84,4 +86,13 @@ async function handleRoute() {
   } catch (e) { /* offline: local cache already loaded */ }
 })();window.addEventListener('hashchange', handleRoute);
 window.addEventListener('coinswap:refresh', handleRoute);
+window.addEventListener('coinswap:refresh', () => { if (window.V4) V4.startHeartbeat(); });
+window.addEventListener('coinswap:refresh', () => { if (window.Permissions) Permissions.load(true); });
+window.addEventListener('coinswap:refresh', () => {
+  if (!window.V4) return;
+  V4.checkAnnouncementPopup().then(a => {
+    if (!a) return;
+    setTimeout(() => openModal('<h2>' + (a.title || 'Announcement') + '</h2><p style=\"white-space:pre-wrap\" class=\"small\">' + (a.body || '') + '</p><div class=\"row\" style=\"justify-content:flex-end\"><button class=\"btn primary sm\" data-close>Got it</button></div>'), 1200);
+  }).catch(() => {});
+});
 handleRoute();

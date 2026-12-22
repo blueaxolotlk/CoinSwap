@@ -39,6 +39,8 @@ CSPages['admin'] = async function (el) {
       ${isOwner ? '<button class="tab" data-tab="owner">Owner tools</button>' : ''}
       <button class="tab" data-tab="games">Games</button>
       <button class="tab" data-tab="items">Shop items</button>
+      <button class="tab" data-tab="roles">Roles</button>
+      <button class="tab" data-tab="submissions">Submissions</button>
       <button class="tab" data-tab="reports">Reports</button>
     </div>
     <div id="admin-body"></div>`;
@@ -478,11 +480,114 @@ CSPages['admin'] = async function (el) {
       : '<div class="empty-state">No reports to review.</div>';
   }
 
+  // ---------------- roles & permissions ----------------
+  const ALL_PERMS = ['announcements.create','announcements.delete','admin.view_log','admin.delete_log',
+    'admin.users','admin.roles','admin.shop','shop.manage','games.review','economy.adjust',
+    'lockdown.manage','referrals.approve','submissions.review','chat.moderate','reports.view',
+    'reports.manage','settings.edit'];
+  async function drawRoles() {
+    const client = await getSupabase();
+    if (!client) { body.innerHTML = '<div class="empty-state">Online mode required.</div>'; return; }
+    const { data: roles } = await client.rpc('app_list_roles');
+    const users = cachedUsers.length ? cachedUsers : (await Cloud.adminUsers()).users || [];
+    body.innerHTML = `
+      <div class="card mb16" style="padding:12px">
+        <h3 style="margin:0 0 .5rem">Custom roles</h3>
+        ${(roles || []).map(r => `
+          <div class="row-between card mb8" style="padding:8px 12px">
+            <div><b style="color:${adminEsc(r.color)}">${adminEsc(r.name)}</b> <span class="tiny muted">${(r.permissions || []).length} permission(s)</span><br>
+            <span class="tiny muted">${adminEsc((r.permissions || []).join(', ')) || 'none'}</span></div>
+            <button class="btn danger tiny" data-del-role="${r.id}">Delete</button>
+          </div>`).join('') || '<div class="tiny muted mb8">No custom roles yet.</div>'}
+        <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
+          <input class="input" id="role-name" placeholder="Role name" style="max-width:160px">
+          <select class="input" id="role-perm" style="max-width:220px">${ALL_PERMS.map(p => `<option value="${p}">${p}</option>`).join('')}</select>
+          <input class="input" id="role-color" type="color" value="#7c8cff" style="max-width:52px;padding:2px">
+          <button class="btn primary sm" id="role-add">Create role</button>
+        </div>
+        <div class="tiny muted mt8">All permissions: ${ALL_PERMS.join(' · ')}</div>
+      </div>
+      <div class="card" style="padding:12px">
+        <h3 style="margin:0 0 .5rem">Assign access to a user</h3>
+        <div class="row" style="gap:8px;flex-wrap:wrap">
+          <select class="input" id="acc-user" style="max-width:200px">${users.map(u => `<option>${adminEsc(u.username)}</option>`).join('')}</select>
+          <select class="input" id="acc-role" style="max-width:140px">
+            <option value="">(keep role)</option><option value="member">member</option><option value="admin">admin</option><option value="owner">owner</option>
+          </select>
+        </div>
+        <div class="row mt8" style="gap:10px;flex-wrap:wrap">
+          ${ALL_PERMS.map(p => `<label class="tiny" style="display:flex;gap:4px;align-items:center"><input type="checkbox" class="acc-perm" value="${p}"> ${p}</label>`).join('')}
+        </div>
+        <button class="btn primary sm mt8" id="acc-save">Save user access</button>
+      </div>`;
+    body.querySelectorAll('[data-del-role]').forEach(b => b.addEventListener('click', async () => {
+      if (!confirm('Delete this role?')) return;
+      const { error } = await client.rpc('app_admin_delete_role', { p_id: Number(b.dataset.delRole) });
+      if (error) toastError(error.message); else { toastSuccess('Role deleted'); drawRoles(); }
+    }));
+    body.querySelector('#role-add').addEventListener('click', async () => {
+      const name = body.querySelector('#role-name').value.trim();
+      if (!name) { toastError('Name required'); return; }
+      const { error } = await client.rpc('app_admin_save_role', {
+        p_id: 0, p_name: name, p_permissions: [body.querySelector('#role-perm').value],
+        p_color: body.querySelector('#role-color').value });
+      if (error) toastError(error.message); else { toastSuccess('Role created'); drawRoles(); }
+    });
+    body.querySelector('#acc-save').addEventListener('click', async () => {
+      const perms = [...body.querySelectorAll('.acc-perm:checked')].map(c => c.value);
+      const { error } = await client.rpc('app_admin_set_user_access', {
+        p_username: body.querySelector('#acc-user').value,
+        p_role: body.querySelector('#acc-role').value || null,
+        p_permissions: perms });
+      if (error) toastError(error.message); else toastSuccess('User access saved');
+    });
+  }
+
+  // ---------------- game submissions ----------------
+  async function drawSubmissions() {
+    const client = await getSupabase();
+    if (!client) { body.innerHTML = '<div class="empty-state">Online mode required.</div>'; return; }
+    const status = drawSubmissions._status || 'pending';
+    const { data, error } = await client.rpc('app_list_submissions', { p_status: status });
+    if (error) { body.innerHTML = `<div class="empty-state">${adminEsc(error.message)}</div>`; return; }
+    body.innerHTML = `
+      <div class="row mb16" style="gap:8px">
+        ${['pending','approved','rejected','dismissed'].map(s => `<button class="btn sm ${s === status ? 'primary' : 'ghost'}" data-sub-status="${s}">${s}</button>`).join('')}
+      </div>
+      ${(data || []).length === 0 ? '<div class="empty-state">Nothing here.</div>' : (data || []).map(s => `
+        <div class="card mb8" style="padding:12px">
+          <div class="row-between">
+            <div><b>${adminEsc(s.title)}</b> <span class="tiny muted">by @${adminEsc(s.username)} · ${(s.size_bytes / 1024).toFixed(1)} KB · ${new Date(s.created_at).toLocaleString()}</span></div>
+            <span class="badge ${s.status === 'approved' ? 'active' : s.status === 'pending' ? 'rare' : 'epic'}">${s.status}</span>
+          </div>
+          <p class="small muted" style="margin:.3rem 0">${adminEsc(s.description || '(no description)')}</p>
+          ${s.link ? `<a class="tiny" href="${adminEsc(s.link)}" target="_blank" rel="noopener">${adminEsc(s.link)}</a>` : ''}
+          <div class="row mt8" style="gap:8px;flex-wrap:wrap">
+            ${s.code_len > 0 ? `<button class="btn ghost tiny" data-inspect="${s.id}">Inspect code (${s.code_len} chars)</button>` : ''}
+            ${s.status === 'pending' ? `
+              <button class="btn primary tiny" data-review="${s.id}" data-act="approved">Approve (+250 to creator)</button>
+              <button class="btn ghost tiny" data-review="${s.id}" data-act="rejected">Reject</button>
+              <button class="btn ghost tiny" data-review="${s.id}" data-act="dismissed">Dismiss</button>` : ''}
+          </div>
+        </div>`).join('')}`;
+    body.querySelectorAll('[data-sub-status]').forEach(b => b.addEventListener('click', () => { drawSubmissions._status = b.dataset.subStatus; drawSubmissions(); }));
+    body.querySelectorAll('[data-inspect]').forEach(b => b.addEventListener('click', async () => {
+      const { data: code } = await client.rpc('app_get_submission_code', { p_id: Number(b.dataset.inspect) });
+      openModal(`<h2>Submission code</h2><pre style="max-height:400px;overflow:auto;white-space:pre-wrap;font-size:.75rem">${adminEsc(code || '(none)')}</pre>`);
+    }));
+    body.querySelectorAll('[data-review]').forEach(b => b.addEventListener('click', async () => {
+      if (!confirm((b.dataset.act === 'approved' ? 'Approve' : b.dataset.act) + ' this submission?')) return;
+      const { error } = await client.rpc('app_review_submission', { p_id: Number(b.dataset.review), p_action: b.dataset.act, p_note: '' });
+      if (error) toastError(error.message); else { toastSuccess('Done'); drawSubmissions(); }
+    }));
+  }
+
   // ---------------- tab wiring ----------------
   const drawers = {
     users: drawUsers, log: drawLog, lockdown: drawLockdown,
     referrals: drawReferrals, owner: drawOwner,
     games: drawGames, items: drawItems, reports: drawReports,
+    roles: drawRoles, submissions: drawSubmissions,
   };
   el.querySelectorAll('#admin-tabs .tab').forEach(t => {
     t.addEventListener('click', () => {

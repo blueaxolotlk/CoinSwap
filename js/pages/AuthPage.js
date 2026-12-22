@@ -27,7 +27,9 @@ CSPages['auth'] = async function (el) {
           <button class="btn ghost sm" id="forgot-btn">Forgot password?</button>
         </div>
         <p class="tiny muted mt16" style="text-align:center">
-          ${usingSupabase ? 'Accounts are secured by Supabase Auth.' : 'Local mode: accounts are stored on this device only. Connect Supabase for shared accounts.'}
+          ${usingSupabase
+            ? '<div class="conn-chip" style="margin:0 auto .4rem;display:flex;justify-content:center"><span class="conn-dot online"></span>Online Mode</div>'
+            : '<div class="conn-chip" style="margin:0 auto .4rem;display:flex;justify-content:center"><span class="conn-dot offline"></span>Offline Mode</div>'}
         </p>
       </div>
     </div>`;

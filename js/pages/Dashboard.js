@@ -8,6 +8,21 @@ CSPages['dashboard'] = async function (el) {
   const play = E.getPlaytimeSummary(session.id);
   const daily = E.dailyRewardStatus(session.id);
   const notifs = D.getNotifications(session.id).slice(0, 5);
+
+  // live online users (Supabase presence)
+  if (window.V4) V4.onlineUsers().then(({ users }) => {
+    const box = document.getElementById('online-now');
+    if (!box) return;
+    const dot = { online: '#34d399', sleeping: '#fbbf24', dnd: '#f87171' };
+    box.innerHTML = '<h3 style="margin:0 0 .5rem">' + icon('users', 15) + ' Online now <span class="badge active">' + users.length + '</span></h3>' +
+      (users.length === 0 ? '<span class="muted small">Nobody else is online right now.</span>' :
+      users.map(u => '<div class="row" style="gap:8px;padding:.3rem 0;border-bottom:1px solid rgba(255,255,255,.05)">' +
+        '<span style="width:8px;height:8px;border-radius:50%;flex-shrink:0;background:' + (dot[u.presence] || '#6b7280') + '" title="' + (u.presence || 'online') + '"></span>' +
+        '<a href="#/profile" class="small" style="color:inherit;text-decoration:none"><b>' + adminEsc(u.username) + '</b></a>' +
+        (u.presence === 'dnd' ? '<span class="tiny muted">DND</span>' : u.presence === 'sleeping' ? '<span class="tiny muted">sleeping</span>' : '') +
+        (u.activity ? '<span class="tiny" style="color:var(--accent)">' + adminEsc(u.activity) + '</span>' : '') +
+        '</div>').join(''));
+  });
   const txs = D.getTransactions(session.id).slice(0, 5);
   const friends = D.getFriends(session.id);
   const games = D.getActiveGames();
@@ -16,6 +31,7 @@ CSPages['dashboard'] = async function (el) {
   const totalAch = D.getTable('achievements').length;
 
   el.innerHTML = `
+    <div id="online-now" class="card mb16" style="padding:12px"><h3 style="margin:0 0 .5rem">${icon('users', 15)} Online now</h3><span class="muted small">Loading…</span></div>
     <div class="card player-card mb16">
       <div class="av-fallback gold av">${(profile?.username || '?')[0].toUpperCase()}</div>
       <div class="grow" style="min-width:200px">

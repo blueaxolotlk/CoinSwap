@@ -18,9 +18,10 @@ const NAV_GROUPS = [
   { title: 'Community', items: [
     { path: '/friends', label: 'Friends', icon: 'users' },
     { path: '/chat', label: 'Chat', icon: 'chat' },
+    { path: '/announcements', label: 'Announcements', icon: 'bell' },
     { path: '/notifications', label: 'Notifications', icon: 'bell', badge: 'unread' },
   ]},
-  { title: 'You', items: [{ path: '/profile', label: 'Profile', icon: 'user' }] },
+  { title: 'You', items: [{ path: '/profile', label: 'Profile', icon: 'user' }, { path: '/settings', label: 'Settings', icon: 'sliders' }] },
   { title: 'Staff', adminOnly: true, items: [{ path: '/admin', label: 'Administration', icon: 'shield' }] },
 ];
 
@@ -181,12 +182,15 @@ function attachTopbar() {
   });
   document.getElementById('cmd-btn')?.addEventListener('click', () => openCommandPalette());
   document.getElementById('theme-btn')?.addEventListener('click', () => {
-    const order = ['dark', 'light', 'system'];
+    const order = ['dark', 'light', 'system', 'premium'];
     const cur = getStoredTheme();
-    const next = order[(order.indexOf(cur) + 1) % order.length];
+    let next = order[(order.indexOf(cur) === -1 ? 3 : order.indexOf(cur)) + 1];
+    if (!next) next = 'dark';
+    if (next === 'premium' && !getPremiumTheme()) next = 'dark'; // no premium unlocked yet
     setTheme(next);
     const btn = document.getElementById('theme-btn');
-    if (btn) btn.innerHTML = icon(next === 'dark' ? 'moon' : next === 'light' ? 'sun' : 'sliders', 16);
+    if (btn) btn.innerHTML = icon(next === 'premium' ? 'sparkles' : next === 'light' ? 'sun' : next === 'premium' ? 'sun' : next === 'system' ? 'sliders' : 'moon', 16);
+    if (next === 'premium') toastSuccess('Theme: ' + ((window.PremiumThemes[getPremiumTheme()] || {}).name || 'Premium'));
   });
   document.getElementById('logout-btn')?.addEventListener('click', async () => {
     if (await confirmDialog('Log out of Coin Swap?')) {

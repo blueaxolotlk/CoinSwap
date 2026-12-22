@@ -42,6 +42,7 @@ function awardCoins(userId, { amount, type, description }) {
     id: D.uidPrefixed('t'), user_id: userId, amount, type, description: description || '',
     ts: D.nowISO(),
   });
+  if (window.E && E.checkAch) setTimeout(() => E.checkAch(userId), 50);
   if (window.Cloud && !window.__cloudSuppress && userId === getSessionUser()?.id) {
     Cloud.award(amount, 0, type, description).catch(() => {});
   }
@@ -217,4 +218,77 @@ window.E = {
   dailyRewardStatus, claimDailyReward,
   purchaseItem, unlockAchievement, getUnlockedAchievements,
   checkFirstGameAchievement, checkFirstFriendAchievement,
+  toggleEquip,
 };
+
+// toggle cosmetic equip state — frame + glow + name + title all coexist
+function toggleEquip(userId, itemId) {
+  const rows = D.getInventory(userId).filter(r => r.item_id === itemId);
+  if (!rows.length) return { error: 'You do not own this item' };
+  const now = !rows[0].equipped;
+  rows.forEach(r => D.equipItem(r.id, now));
+  return { ok: true, equipped: now };
+}
+window.Economy = window.E || E;
+
+// ---------- v4 achievements engine ----------
+// evaluates progress-based achievements from local data; call after any
+// meaningful action. Rewards flow through unlockAchievement.
+E.checkAch = function (userId) {
+  try {
+    const profile = D.getProfileByUser(userId);
+    if (!profile) return;
+    const inv = D.getInventory(userId);
+    const items = inv.filter(r => r.item_id);
+    const earned = profile.total_coins_earned || 0;
+    const spent = D.getTransactions(userId).filter(t => t.amount < 0).reduce((a, t) => a + Math.abs(t.amount), 0);
+    const games = profile.total_games_played || 0;
+    const friends = D.getFriends(userId).length;
+    const level = profile.level || 1;
+    const xp = profile.xp || 0;
+    const themesOwned = items.filter(r => { const it = D.getShopItem(r.item_id); return it && it.category === 'theme'; }).length;
+    const cosmetics = items.filter(r => { const it = D.getShopItem(r.item_id); return it && (it.category === 'cosmetic' || it.category === 'border' || it.category === 'title'); }).length;
+    const balance = profile.coins || 0;
+    const txs = D.getTransactions(userId);
+
+    const checks = {
+      'g-play-1': games >= 1, 'g-play-10': games >= 10, 'g-play-25': games >= 25,
+      'g-play-50': games >= 50, 'g-play-100': games >= 100, 'g-play-250': games >= 250,
+      'g-play-500': games >= 500, 'g-play-1000': games >= 1000,
+      'g-xp-100': xp >= 100, 'g-xp-500': xp >= 500, 'g-xp-1000': xp >= 1000,
+      'g-xp-2500': xp >= 2500, 'g-xp-5000': xp >= 5000,
+      'g-level-5': level >= 5, 'g-level-10': level >= 10, 'g-level-20': level >= 20,
+      'g-level-35': level >= 35, 'g-level-50': level >= 50,
+      'c-earn-100': earned >= 100, 'c-earn-500': earned >= 500, 'c-earn-1000': earned >= 1000,
+      'c-earn-5000': earned >= 5000, 'c-earn-10000': earned >= 10000, 'c-earn-50000': earned >= 50000,
+      'c-spend-100': spent >= 100, 'c-spend-1000': spent >= 1000,
+      'c-spend-5000': spent >= 5000, 'c-spend-25000': spent >= 25000,
+      'c-balance-1000': balance >= 1000, 'c-balance-10000': balance >= 10000,
+      'c-broke': balance === 0 && txs.length > 0,
+      's-first-item': items.length >= 1, 's-5-items': items.length >= 5,
+      's-15-items': items.length >= 15, 's-40-items': items.length >= 40, 's-100-items': items.length >= 100,
+      's-theme': themesOwned >= 1, 's-3-themes': themesOwned >= 3, 's-all-themes': themesOwned >= Object.keys(window.PremiumThemes || {}).length,
+      's-5-cosmetics': cosmetics >= 5, 's-15-cosmetics': cosmetics >= 15,
+      'soc-first-friend': friends >= 1, 'soc-5-friends': friends >= 5, 'soc-20-friends': friends >= 20,
+      'e-daily-1': txs.some(t => t.type === 'daily'),
+      'a-birthday': profile.created_at && (Date.now() - new Date(profile.created_at).getTime()) > 30 * 864e5,
+      'a-veteran': profile.created_at && (Date.now() - new Date(profile.created_at).getTime()) > 180 * 864e5,
+    };
+    for (const [id, ok] of Object.entries(checks)) {
+      if (ok && !inv.some(r => r.ach_id === id)) unlockAchievement(userId, id);
+    }
+  } catch (e) { /* never break gameplay over achievements */ }
+};
+
+// night-owl / early-bird hidden checks (run once per heartbeat-ish)
+(function () {
+  const h = new Date().getHours();
+  document.addEventListener('coinswap:refresh', () => {
+    try {
+      const u = getSessionUser();
+      if (!u) return;
+      if (h >= 2 && h < 4) E.unlockAchievement(u.id, 'h-night-owl');
+      if (h < 6) E.unlockAchievement(u.id, 'h-early-bird');
+    } catch (e) {}
+  });
+})();

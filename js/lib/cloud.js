@@ -90,6 +90,7 @@ window.Cloud = {
         role: prof.role || 'member', display_name: prof.display_name || '',
         display_mode: prof.display_mode || 'name', hide_admin_badge: !!prof.hide_admin_badge,
         status: prof.status || 'active', disguise_as: prof.disguise_as || null,
+        cloud_saves: !!prof.cloud_saves, cloud_saves_disabled_at: prof.cloud_saves_disabled_at || null,
         avatar: prof.avatar || '', total_playtime_minutes: 0,
         total_coins_earned: prof.total_coins_earned || 0, total_games_played: 0,
         settings: { profile_public: true, show_online: true, show_activity: true },
@@ -102,7 +103,18 @@ window.Cloud = {
         display_name: prof.display_name || '', display_mode: prof.display_mode || 'name',
         hide_admin_badge: !!prof.hide_admin_badge, status: prof.status || 'active',
         disguise_as: prof.disguise_as || null,
+        cloud_saves: !!prof.cloud_saves, cloud_saves_disabled_at: prof.cloud_saves_disabled_at || null,
         total_coins_earned: prof.total_coins_earned || 0,
+      });
+    }
+
+    // shop items: pull the server catalog (themes, cosmetics, etc.) and merge
+    const { data: shop } = await sb.from('shop_items').select('*').eq('available', true);
+    for (const it of shop || []) {
+      if (!D.getShopItem(it.id)) D.insertRow('shop_items', {
+        id: it.id, name: it.name, description: it.description || '', price: it.price,
+        rarity: it.rarity || 'common', category: it.category || 'cosmetic',
+        available: it.available !== false, permanent: it.permanent !== false,
       });
     }
 

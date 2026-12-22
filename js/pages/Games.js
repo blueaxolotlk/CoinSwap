@@ -12,6 +12,9 @@ CSPages['games'] = async function (el) {
 
   el.innerHTML = `
     <div class="page-header"><div class="page-title">Games</div><div class="muted small">${active.length} game${active.length === 1 ? '' : 's'} available</div></div>
+    <div class="row mb16" style="gap:8px">
+      <button class="btn ghost sm" id="submit-game-btn">${icon('plus', 13)} Submit your own game</button>
+    </div>
     ${games.length === 0 ? '<div class="empty-state">' + icon('games', 30) + '<br><b>No games yet</b><br><span class="muted small">Games are coming soon — the arena is being prepared.</span></div>' : `
     <div class="grid">
       ${games.map(g => `
@@ -36,6 +39,40 @@ CSPages['games'] = async function (el) {
   });
   el.querySelectorAll('[data-game]').forEach(card => {
     card.addEventListener('click', () => launch(el, card.dataset.game));
+  });
+
+  // community game submissions
+  const submitBtn = el.querySelector('#submit-game-btn');
+  if (submitBtn) submitBtn.addEventListener('click', () => {
+    const m = openModal(`
+      <h2>Submit a game</h2>
+      <p class="tiny muted">HTML/CSS/JS code (max 5 MB) or a link to a hosted version. Reviewed by staff before listing. Approved creators earn 250 coins.</p>
+      <input class="input mb8" id="sg-title" placeholder="Game title" maxlength="60">
+      <textarea class="input mb8" id="sg-desc" placeholder="Short description" rows="2" maxlength="500"></textarea>
+      <input class="input mb8" id="sg-link" placeholder="Link (https://github.com/… or hosted URL)" maxlength="300">
+      <textarea class="input mb8" id="sg-code" placeholder="…or paste your full index.html code here" rows="8" maxlength="5500000"></textarea>
+      <div class="tiny muted mb8" id="sg-size">0 bytes</div>
+      <div class="row" style="justify-content:flex-end;gap:8px">
+        <button class="btn ghost sm" data-close>Cancel</button>
+        <button class="btn primary sm" id="sg-send">Submit for review</button>
+      </div>`);
+    const codeEl = m.querySelector('#sg-code');
+    codeEl.addEventListener('input', () => {
+      m.querySelector('#sg-size').textContent = new Blob([codeEl.value]).size.toLocaleString() + ' bytes / 5,242,880 max';
+    });
+    m.querySelector('#sg-send').addEventListener('click', async () => {
+      const client = await getSupabase();
+      if (!client) { toastError('Submissions need Online Mode'); return; }
+      const { data, error } = await client.rpc('app_submit_game', {
+        p_title: m.querySelector('#sg-title').value.trim(),
+        p_description: m.querySelector('#sg-desc').value.trim(),
+        p_code: codeEl.value,
+        p_link: m.querySelector('#sg-link').value.trim(),
+      });
+      if (error) { toastError(error.message); return; }
+      toastSuccess('Submitted for review!');
+      m.querySelector('[data-close]').click();
+    });
   });
 }
 

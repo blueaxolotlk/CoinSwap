@@ -1,0 +1,321 @@
+// Coin Swap v4 systems: presence heartbeat, announcements, submissions,
+// tab disguises, panic button, cover screens, keyboard bindings, cloud
+// saves, achievements engine. All settings persist in localStorage AND
+// sync to Supabase where applicable.
+window.V4 = (function () {
+  const LS = {
+    bindings: 'v4.bindings',
+    disguise: 'v4.disguise',
+    autoDisguise: 'v4.autoDisguise',
+    cover: 'v4.cover',
+    autoCover: 'v4.autoCover',
+    confirmLeave: 'v4.confirmLeave',
+    panicUrl: 'v4.panicUrl',
+    seenAnn: 'v4.seenAnnouncements',
+    activity: 'v4.activityEnabled',
+  };
+  const get = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } };
+  const set = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+
+  const sessionUser = () => window.getSessionUser ? getSessionUser() : null;
+  async function sb() { return window.getSupabase ? getSupabase() : null; }
+
+  // ================= presence =================
+  let heartbeatTimer = null;
+  let currentActivity = '';
+
+  function visibilityState() {
+    return document.hidden ? 'sleeping' : 'online';
+  }
+
+  async function heartbeat() {
+    const user = sessionUser();
+    if (!user || !window.Cloud) return;
+    const showAct = get(LS.activity, false);
+    try {
+      const c = await Cloud.rpc ? null : null; // no-op guard
+      const client = await sb();
+      if (!client) return;
+      await client.rpc('app_heartbeat', { p_seen: visibilityState(), p_activity: showAct ? currentActivity : null });
+    } catch (e) { /* offline mode: heartbeat skipped */ }
+  }
+
+  function startHeartbeat() {
+    stopHeartbeat();
+    heartbeat();
+    heartbeatTimer = setInterval(heartbeat, 30000);
+  }
+  function stopHeartbeat() { if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; } }
+
+  async function setPresence(presence, untilISO) {
+    const client = await sb();
+    if (!client) return { error: 'Offline mode' };
+    const { data, error } = await client.rpc('app_set_presence', {
+      p_presence: presence, p_until: untilISO || null,
+    });
+    return error ? { error: error.message } : { ok: true };
+  }
+  async function setActivityVisibility(show, activity) {
+    const client = await sb();
+    if (!client) return { error: 'Offline mode' };
+    const { data, error } = await client.rpc('app_set_activity_visibility', { p_show: show, p_activity: activity || null });
+    return error ? { error: error.message } : { ok: true };
+  }
+  async function setHidePresence(hide) {
+    const client = await sb();
+    if (!client) return { error: 'Offline mode' };
+    const { data, error } = await client.rpc('app_set_hide_presence', { p_hide: hide });
+    return error ? { error: error.message } : { ok: true };
+  }
+  async function onlineUsers() {
+    const client = await sb();
+    if (!client) return { users: [] };
+    const { data, error } = await client.rpc('app_online_users');
+    if (error) return { users: [] };
+    return { users: data || [] };
+  }
+  function setActivity(text) { currentActivity = text || ''; }
+  function startActivityPresence(enabled) { set(LS.activity, !!enabled); }
+
+  // ================= announcements =================
+  async function listAnnouncements() {
+    const client = await sb();
+    if (!client) return [];
+    const { data, error } = await client.from('announcements').select('*').order('created_at', { ascending: false }).limit(30);
+    if (error) return [];
+    return data || [];
+  }
+  async function createAnnouncement(title, body, popup) {
+    const client = await sb();
+    if (!client) return { error: 'Offline mode' };
+    const { data, error } = await client.rpc('app_create_announcement', { p_title: title, p_body: body, p_popup: !!popup });
+    return error ? { error: error.message } : { ok: true, row: data };
+  }
+  async function deleteAnnouncement(id) {
+    const client = await sb();
+    if (!client) return { error: 'Offline mode' };
+    const { data, error } = await client.rpc('app_delete_announcement', { p_id: id });
+    return error ? { error: error.message } : { ok: true };
+  }
+  async function checkAnnouncementPopup() {
+    const anns = await listAnnouncements();
+    const popup = anns.find(a => a.popup);
+    if (!popup) return null;
+    const seen = get(LS.seenAnn, []);
+    if (seen.includes(popup.id)) return null;
+    seen.push(popup.id);
+    set(LS.seenAnn, seen.slice(-50));
+    return popup;
+  }
+
+  // ================= tab disguise =================
+  const DISGUISES = {
+    none: { title: '', favicon: '' },
+    classroom: { title: 'Home - Classroom', favicon: 'https://www.gstatic.com/classroom/logo_square_rounded.svg' },
+    docs: { title: 'Google Docs', favicon: 'https://ssl.gstatic.com/docs/documents/images/kix-favicon7.ico' },
+    canvas: { title: 'Canvas LMS', favicon: 'https://du11hjcvx0u7e.cloudfront.net/br/ disturbed/images/favicon.ico' },
+    studentvue: { title: 'StudentVUE', favicon: 'https://www.edupoint.com/favicon.ico' },
+    drive: { title: 'Home - Google Drive', favicon: 'https://ssl.gstatic.com/images/branding/product/1x/drive_2020q4_48dp.png' },
+    clever: { title: 'Resources', favicon: '' }, // favicon pending — user will provide
+  };
+  // note: canvas favicon URL had a stray artifact; correct it
+  DISGUISES.canvas.favicon = 'https://du11hjcvx0u7e.cloudfront.net/br/canvas/images/favicon.ico';
+
+  let customFaviconData = null;
+  function applyFavicon(href) {
+    let link = document.querySelector('link[rel~="icon"]');
+    if (!link) { link = document.createElement('link'); link.rel = 'icon'; document.head.appendChild(link); }
+    if (href) { link.href = href; link.style.display = ''; }
+    else link.style.display = 'none';
+  }
+  function applyDisguise(key) {
+    const d = DISGUISES[key] || DISGUISES.none;
+    if (key === 'none') {
+      document.title = 'Coin Swap';
+      applyFavicon('data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Ccircle cx=%2732%27 cy=%2732%27 r=%2729%27 fill=%27%23f2b63c%27/%3E%3C/svg%3E');
+    } else {
+      document.title = d.title;
+      applyFavicon(d.favicon || customFaviconData);
+    }
+    set(LS.disguise, key);
+  }
+  function setCustomDisguise(title, faviconUrl, faviconData) {
+    DISGUISES.custom = { title: title || 'Google Docs', favicon: faviconUrl || '', faviconData: faviconData || null };
+    applyDisguise('custom');
+  }
+  function getDisguise() { return get(LS.disguise, 'none'); }
+  function setAutoDisguise(on) { set(LS.autoDisguise, !!on); }
+  function isAutoDisguise() { return get(LS.autoDisguise, false); }
+
+  // ================= cover screen =================
+  let coverEl = null;
+  let coverManual = false;
+  let coverImg = get(LS.cover, null);
+  function ensureCoverEl() {
+    if (coverEl) return coverEl;
+    coverEl = document.createElement('div');
+    coverEl.id = 'v4-cover';
+    coverEl.style.cssText = 'position:fixed;inset:0;z-index:999999;display:none;background:#fff;cursor:default';
+    coverEl.innerHTML = '<img style="width:100%;height:100%;object-fit:cover" alt="">';
+    document.body.appendChild(coverEl);
+    coverEl.addEventListener('click', () => { if (coverManual) toggleCover(false); });
+    return coverEl;
+  }
+  function coverImageUrl() {
+    if (coverImg) return coverImg;
+    // default placeholder: a Docs-like blank screen (user will provide the real one)
+    return 'data:image/svg+xml,' + encodeURIComponent(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800"><rect width="100%" height="100%" fill="#ffffff"/><rect width="220" height="100%" fill="#f1f3f4"/><rect x="280" y="120" width="420" height="26" rx="4" fill="#dadce0"/><rect x="280" y="180" width="700" height="10" rx="3" fill="#e8eaed"/><rect x="280" y="210" width="660" height="10" rx="3" fill="#e8eaed"/><rect x="280" y="240" width="690" height="10" rx="3" fill="#e8eaed"/><rect x="280" y="270" width="620" height="10" rx="3" fill="#e8eaed"/></svg>');
+  }
+  function showCover() {
+    const el = ensureCoverEl();
+    el.querySelector('img').src = coverImageUrl();
+    el.style.display = 'block';
+  }
+  function hideCover() { if (coverEl) coverEl.style.display = 'none'; }
+  function toggleCover(force) {
+    const el = ensureCoverEl();
+    const show = force !== undefined ? force : el.style.display === 'none';
+    if (show) { showCover(); coverManual = true; }
+    else { hideCover(); coverManual = false; }
+    return show;
+  }
+  function setCoverImage(dataUrl) { coverImg = dataUrl; set(LS.cover, dataUrl); if (coverEl && coverEl.style.display !== 'none') showCover(); }
+  function setAutoCover(on) { set(LS.autoCover, !!on); }
+  function isAutoCover() { return get(LS.autoCover, false); }
+
+  // ================= keyboard bindings =================
+  // bindings: { panic: 'ctrl+shift+q', cover: '', confirmLeave: '' } — '' = unbound
+  function getBindings() { return get(LS.bindings, { panic: '', cover: '', confirmLeave: '' }); }
+  function setBindings(b) { set(LS.bindings, b || {}); applyBindings(); }
+
+  function keyString(e) {
+    const parts = [];
+    if (e.ctrlKey) parts.push('ctrl');
+    if (e.altKey) parts.push('alt');
+    if (e.shiftKey) parts.push('shift');
+    let k = e.key.toLowerCase();
+    if (k === 'control' || k === 'alt' || k === 'shift' || k === 'meta') return null;
+    if (k === ' ') k = 'space';
+    if (k === 'escape') return 'esc';
+    parts.push(k);
+    return parts.join('+');
+  }
+
+  let panicUrl = () => get(LS.panicUrl, 'https://clever.com/login');
+
+  function applyBindings() {
+    // (re)binds the global keydown listener set
+  }
+
+  let boundHandler = null;
+  function ensureKeyListener() {
+    if (boundHandler) return;
+    boundHandler = (e) => {
+      const k = keyString(e);
+      if (!k) return;
+      const b = getBindings();
+      if (k === b.panic) {
+        e.preventDefault();
+        window.open('about:blank');
+        window.location.href = panicUrl();
+      } else if (k === b.cover) {
+        e.preventDefault();
+        toggleCover();
+      } else if (k === b.confirmLeave) {
+        e.preventDefault();
+        setConfirmLeave(!isConfirmLeave());
+      }
+    };
+    document.addEventListener('keydown', boundHandler);
+  }
+
+  // ================= confirm before leaving =================
+  let confirmHandler = null;
+  function setConfirmLeave(on) {
+    set(LS.confirmLeave, !!on);
+    if (on && !confirmHandler) {
+      confirmHandler = (e) => { e.preventDefault(); e.returnValue = ''; };
+      window.addEventListener('beforeunload', confirmHandler);
+    } else if (!on && confirmHandler) {
+      window.removeEventListener('beforeunload', confirmHandler);
+      confirmHandler = null;
+    }
+  }
+  function isConfirmLeave() { return get(LS.confirmLeave, false); }
+
+  // ================= about:blank / blob launching =================
+  function openAboutBlank(redirectUrl) {
+    const win = window.open('about:blank', '_blank');
+    if (!win) return { error: 'Popup blocked — allow popups for this site' };
+    const src = window.location.href;
+    win.document.write(
+      '<!DOCTYPE html><html><head><title>Home</title><style>html,body{margin:0;height:100%;overflow:hidden}iframe{border:0;width:100%;height:100vh}</style></head>' +
+      '<body><iframe src="' + src + '" allow="clipboard-write; fullscreen" allowfullscreen></iframe></body></html>');
+    win.document.close();
+    try { window.location.replace(redirectUrl || 'https://clever.com/login'); } catch (e) {}
+    return { ok: true };
+  }
+  function openBlob(redirectUrl) {
+    const html = '<!DOCTYPE html><html><head><title>Home</title><style>html,body{margin:0;height:100%;overflow:hidden}iframe{border:0;width:100%;height:100vh}</style></head>' +
+      '<body><iframe src="' + window.location.href + '" allow="clipboard-write; fullscreen" allowfullscreen></iframe></body></html>';
+    const blob = new Blob([html], { type: 'text/html' });
+    const url = URL.createObjectURL(blob);
+    const win = window.open(url, '_blank');
+    if (!win) return { error: 'Popup blocked — allow popups for this site' };
+    setTimeout(() => { try { window.location.replace(redirectUrl || 'https://clever.com/login'); } catch (e) {} }, 400);
+    return { ok: true };
+  }
+  function setPanicUrl(u) { set(LS.panicUrl, u || 'https://clever.com/login'); }
+
+  // ================= auto behaviors on visibility =================
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      if (isAutoDisguise()) {
+        const d = getDisguise();
+        applyDisguise(d === 'none' ? 'docs' : d);
+      }
+      if (isAutoCover()) showCover();
+    } else {
+      if (isAutoDisguise()) applyDisguise('none');
+      if (isAutoCover() && !coverManual) hideCover();
+    }
+  });
+
+  // ================= cloud saves =================
+  async function purchaseCloudSaves() {
+    const client = await sb();
+    if (!client) return { error: 'Offline mode' };
+    const { data, error } = await client.rpc('app_purchase_cloud_saves');
+    return error ? { error: error.message } : data;
+  }
+  async function setCloudSaves(on) {
+    const client = await sb();
+    if (!client) return { error: 'Offline mode' };
+    const { data, error } = await client.rpc('app_set_cloud_saves', { p_on: !!on });
+    return error ? { error: error.message } : data;
+  }
+  async function clearCloudSaves() {
+    const client = await sb();
+    if (!client) return { error: 'Offline mode' };
+    const { data, error } = await client.rpc('app_clear_cloud_saves');
+    return error ? { error: error.message } : data;
+  }
+
+  // init
+  ensureKeyListener();
+  if (isConfirmLeave()) setConfirmLeave(true);
+  const savedD = getDisguise();
+  if (savedD && savedD !== 'none') applyDisguise(savedD);
+
+  return {
+    startHeartbeat, stopHeartbeat, heartbeat, setPresence, setActivityVisibility, setHidePresence,
+    onlineUsers, setActivity, startActivityPresence,
+    listAnnouncements, createAnnouncement, deleteAnnouncement, checkAnnouncementPopup,
+    DISGUISES, applyDisguise, getDisguise, setCustomDisguise, setAutoDisguise, isAutoDisguise,
+    toggleCover, setCoverImage, setAutoCover, isAutoCover,
+    getBindings, setBindings, setConfirmLeave, isConfirmLeave,
+    openAboutBlank, openBlob, setPanicUrl, panicUrl,
+    purchaseCloudSaves, setCloudSaves, clearCloudSaves,
+  };
+})();

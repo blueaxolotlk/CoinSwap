@@ -30,6 +30,7 @@ CSPages['chat'] = async function (el) {
         <button class="chat3-space active" data-space="global" id="sp-global">${icon('globe', 15)}<span>Global</span></button>
         <div class="chat3-rail-section" id="dm-section"><div class="chat3-rail-label">Direct messages</div><div id="dm-list"></div></div>
         <div class="chat3-rail-section"><div class="chat3-rail-label">Groups</div><div id="group-list"></div></div>
+        <div class="chat3-rail-section" id="online-now"><div class="chat3-rail-label">Online now</div><div class="tiny muted" style="padding:.2rem 0">Loading…</div></div>
         <button class="btn ghost sm" id="new-group" style="width:100%">${icon('plus', 13)} New group</button>
         <button class="btn ghost sm" id="new-dm" style="width:100%">${icon('users', 13)} New DM</button>
       </aside>
@@ -409,6 +410,24 @@ CSPages['chat'] = async function (el) {
     const nameEl = e.target.closest('.chat3-member .id-clickable');
     if (nameEl) profilePopup(nameEl.dataset.user);
   });
+
+  // live online users in the rail
+  if (window.V4) {
+    const drawOnline = async () => {
+      const box = el.querySelector('#online-now');
+      if (!box) return;
+      const { users } = await V4.onlineUsers();
+      if (!el.querySelector('#online-now')) return;
+      const dot = { online: '#34d399', sleeping: '#fbbf24', dnd: '#f87171' };
+      box.innerHTML = '<div class="chat3-rail-label">Online now (' + users.length + ')</div>' +
+        (users.length === 0 ? '<div class="tiny muted" style="padding:.2rem 0">Nobody online</div>' :
+        users.slice(0, 30).map(u => '<div class="row" style="gap:6px;padding:.15rem 0" title="' + (u.presence || 'online') + '">' +
+          '<span style="width:7px;height:7px;border-radius:50%;flex-shrink:0;background:' + (dot[u.presence] || '#6b7280') + '"></span>' +
+          '<span class="tiny"><b>' + adminEsc(u.username) + '</b>' + (u.activity ? ' · ' + adminEsc(u.activity) : '') + '</span></div>').join(''));
+    };
+    drawOnline();
+    setInterval(drawOnline, 45000);
+  }
 
   // ---------- boot + polling ----------
   drawGlobal();
