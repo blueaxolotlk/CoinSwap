@@ -19,7 +19,7 @@ CSPages['auth'] = async function (el) {
           <div class="field"><label>Email or username</label><input class="input" name="identifier" placeholder="you@example.com or your username" autocomplete="username"></div>
           <div class="field hidden" data-only="register"><label>Username</label><input class="input" name="username" placeholder="CoolPlayer123" maxlength="20"></div>
           <div class="field hidden" data-only="register"><label>Name</label><input class="input" name="name" placeholder="Alex" maxlength="24"></div>
-          <div class="field"><label>Password</label><input class="input" type="password" name="password" placeholder="••••••••••" minlength="10"></div>
+          <div class="field"><label>Password</label><input class="input" type="password" name="password" placeholder="••••••••••" minlength="1"></div>
           <div class="field hidden" data-only="register"><label>Referral code <span class="muted tiny">(optional)</span></label><input class="input" name="referral" placeholder="e.g. A3F9KQ" maxlength="15"></div>
           <button class="btn primary" type="submit" style="width:100%" id="auth-submit">Log in</button>
         </form>
@@ -95,7 +95,8 @@ CSPages['auth'] = async function (el) {
       if (usingSupabase) {
         if (mode === 'register') {
           if (!data.identifier || !data.username || !data.name || !data.password) throw new Error('All fields are required');
-          if (data.password.length < 10) throw new Error('Password must be at least 10 characters');
+          // intentionally simple password rules — only the provider's floor applies
+          if (data.password.length < 6) throw new Error('Password must be at least 6 characters');
           const res2 = await supabase.signUp({ email: data.identifier.trim(), password: data.password, username: data.username.trim(), name: data.name.trim(), referral: (data.referral || '').trim() });
           if (res2.error) throw res2.error;
           if (res2.data?.session) {
@@ -128,7 +129,8 @@ CSPages['auth'] = async function (el) {
       } else {
         // Local mode (offline fallback)
         if (mode === 'register') {
-          const { user, error } = localSignUp(data);
+          // NOTE: the form field is named `identifier` — map it to email here
+          const { user, error } = localSignUp({ email: data.identifier, password: data.password, username: data.username, name: data.name });
           if (error) throw new Error(error);
           setSessionUser({ id: user.id, email: user.email, username: user.username });
         } else {

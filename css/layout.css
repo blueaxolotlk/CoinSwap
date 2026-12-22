@@ -284,3 +284,38 @@ table.admin-grid { width:100%; border-collapse:collapse; font-size:.85rem; }
 .admin-grid th.sortable:hover { color:var(--gold-hi); }
 .admin-grid tr:hover td { background:rgba(255,255,255,.02); }
 .mono { font-family:ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size:.8em; }
+
+/* ---------- connection status chip ---------- */
+.conn-chip {
+  display: flex; align-items: center; gap: .5rem;
+  margin: .5rem .9rem; padding: .45rem .7rem;
+  border-radius: 10px; background: rgba(255,255,255,.04);
+  border: 1px solid rgba(255,255,255,.07);
+  font-size: .72rem; font-weight: 600; letter-spacing: .02em;
+  color: var(--text-2, #aab3c5);
+}
+.conn-dot {
+  width: 9px; height: 9px; border-radius: 50%;
+  position: relative; flex: 0 0 auto;
+}
+.conn-dot.online { background: #34d399; box-shadow: 0 0 6px rgba(52,211,153,.9); animation: conn-pulse 2.2s ease-in-out infinite; }
+.conn-dot.offline { background: #f87171; box-shadow: 0 0 6px rgba(248,113,113,.9); animation: conn-pulse 2.2s ease-in-out infinite; }
+.conn-dot.checking { background: #fbbf24; box-shadow: 0 0 6px rgba(251,191,36,.9); animation: conn-pulse 1.4s ease-in-out infinite; }
+.conn-dot::after {
+  content: ''; position: absolute; inset: -4px; border-radius: 50%;
+  border: 1.5px solid currentColor; opacity: 0;
+}
+.conn-dot.online::after { border-color: rgba(52,211,153,.55); animation: conn-ring 2.2s ease-out infinite; }
+.conn-dot.offline::after { border-color: rgba(248,113,113,.55); animation: conn-ring 2.2s ease-out infinite; }
+.conn-dot.checking::after { border-color: rgba(251,191,36,.55); animation: conn-ring 1.4s ease-out infinite; }
+@keyframes conn-pulse {
+  0%, 100% { transform: scale(1); filter: brightness(1); }
+  50% { transform: scale(1.18); filter: brightness(1.35); }
+}
+@keyframes conn-ring {
+  0% { transform: scale(.6); opacity: .9; }
+  70% { transform: scale(1.9); opacity: 0; }
+  100% { transform: scale(1.9); opacity: 0; }
+}
+.sidebar.collapsed .conn-chip { justify-content: center; padding: .45rem; }
+.sidebar.collapsed .conn-chip [data-conn-label] { display: none; }

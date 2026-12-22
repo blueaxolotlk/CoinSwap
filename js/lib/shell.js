@@ -54,6 +54,7 @@ async function renderShell(el) {
           <div class="sidebar-title"><span>COIN SWAP</span><small>Trading Floor</small></div>
         </div>
         <nav class="side-nav" id="side-nav" aria-label="Main navigation"></nav>
+        <div id="conn-slot"></div>
         <a class="user-chip" href="#/profile" id="user-chip" title="Your profile"></a>
       </aside>
       <div class="main-area">
@@ -72,6 +73,7 @@ async function renderShell(el) {
     </div>`;
 
   buildNav(profile);
+  if (window.Connection) Connection.mount(document.getElementById('conn-slot'));
   updateUserChip(profile);
   updateCoins(true);
   attachTopbar();

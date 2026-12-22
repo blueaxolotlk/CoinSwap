@@ -100,12 +100,21 @@ async function save() {
 }
 
 // Optional: connect Supabase. Config values live in the encoded blob.
+// supabase-js is SELF-HOSTED (js/vendor/supabase.js) so the SVG version and
+// school firewalls that block esm.sh still get a working connection. The
+// dynamic import below is only a last-resort fallback.
 async function getSupabase() {
   if (!CONFIG.supabaseUrl || !CONFIG.supabaseKey) return null;
   if (globalThis.__supabaseClient) return globalThis.__supabaseClient;
   try {
-    const mod = await import('https://esm.sh/@supabase/supabase-js@2');
-    const client = mod.createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey);
+    let createClient = null;
+    if (window.supabase && typeof window.supabase.createClient === 'function') {
+      createClient = window.supabase.createClient;
+    } else {
+      const mod = await import('https://esm.sh/@supabase/supabase-js@2');
+      createClient = mod.createClient;
+    }
+    const client = createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey);
     globalThis.__supabaseClient = client;
     return client;
   } catch (e) {
@@ -113,3 +122,8 @@ async function getSupabase() {
     return null;
   }
 }
+
+// expose for other modules (connection indicator, diagnostics)
+window.CONFIG = CONFIG;
+window.getSupabase = getSupabase;
+window.decodedConfig = decodedConfig;

@@ -165,11 +165,12 @@ CSPages['admin'] = async function (el) {
       </div>
       <div class="card" style="padding:0;overflow:auto">
       <table class="admin-grid" id="log-table">
-        <thead><tr>${cols.map(c => `<th class="sortable" data-sort="${c.key}">${c.label} ${logState.sort === c.key ? (logState.dir === 'asc' ? '▲' : '▼') : ''}</th>`).join('')}</tr></thead>
+        <thead><tr><th style="width:26px"></th>${cols.map(c => `<th class="sortable" data-sort="${c.key}">${c.label} ${logState.sort === c.key ? (logState.dir === 'asc' ? '▲' : '▼') : ''}</th>`).join('')}<th style="width:40px"></th></tr></thead>
         <tbody>
         ${rows.map(r => {
           const lk = linkLabel(r.link);
           return `<tr>
+            <td><input type="checkbox" class="log-row-check" data-id="${r.id}" aria-label="select row"></td>
             <td class="tiny mono">${fmtWhen(r.at)}</td>
             <td>${adminEsc(r.name || '—')}</td>
             <td class="mono tiny">@${adminEsc(r.username)}</td>
@@ -178,6 +179,7 @@ CSPages['admin'] = async function (el) {
             <td class="small" style="max-width:340px">${adminEsc(r.description)}</td>
             <td>${r.link ? `<button class="btn ghost tiny" data-link="${adminEsc(r.link)}">${icon(lk.icon, 11)} ${adminEsc(lk.label)}</button>` : '—'}</td>
             <td class="mono tiny">${adminEsc(r.ip || '—')}</td>
+            <td><button class="btn ghost tiny" data-del-row="${r.id}" title="Delete this row">${icon('x', 11)}</button></td>
           </tr>`;
         }).join('')}
         </tbody>
@@ -185,6 +187,9 @@ CSPages['admin'] = async function (el) {
       <div class="row-between mt8">
         <span class="tiny muted">${rows.length} row(s) — offset ${logState.offset}</span>
         <div class="row">
+          <button class="btn ghost sm" id="log-del-selected">Delete selected</button>
+          <button class="btn ghost sm" id="log-clear-filtered">Clear filtered</button>
+          <button class="btn danger sm" id="log-clear-all">Clear ALL</button>
           <button class="btn ghost sm" id="log-prev" ${logState.offset === 0 ? 'disabled' : ''}>Prev</button>
           <button class="btn ghost sm" id="log-next" ${rows.length < logState.limit ? 'disabled' : ''}>Next</button>
         </div>
@@ -211,6 +216,31 @@ CSPages['admin'] = async function (el) {
     body.querySelector('#log-prev').addEventListener('click', () => { logState.offset = Math.max(0, logState.offset - logState.limit); drawLog(); });
     body.querySelector('#log-next').addEventListener('click', () => { logState.offset += logState.limit; drawLog(); });
     body.querySelectorAll('[data-link]').forEach(b => b.addEventListener('click', () => followLink(b.dataset.link)));
+
+    // ---- log deletion ----
+    body.querySelectorAll('[data-del-row]').forEach(b => b.addEventListener('click', async () => {
+      if (!confirm('Delete this log row?')) return;
+      const res = await Cloud.adminDeleteLogRows([Number(b.dataset.delRow)]);
+      if (res.error) toastError(res.error); else { toastSuccess('Row deleted'); drawLog(); }
+    }));
+    body.querySelector('#log-del-selected').addEventListener('click', async () => {
+      const ids = [...body.querySelectorAll('.log-row-check:checked')].map(c => Number(c.dataset.id));
+      if (!ids.length) { toast('Tick some rows first'); return; }
+      if (!confirm('Delete ' + ids.length + ' selected log row(s)?')) return;
+      const res = await Cloud.adminDeleteLogRows(ids);
+      if (res.error) toastError(res.error); else { toastSuccess(res.deleted + ' row(s) deleted'); drawLog(); }
+    });
+    body.querySelector('#log-clear-filtered').addEventListener('click', async () => {
+      if (!confirm('Delete ALL rows matching the current filters? This cannot be undone.')) return;
+      const res = await Cloud.adminClearLog({ action: logState.action, query: logState.query, from: logState.from, to: logState.to });
+      if (res.error) toastError(res.error); else { toastSuccess(res.deleted + ' row(s) cleared'); logState.offset = 0; drawLog(); }
+    });
+    body.querySelector('#log-clear-all').addEventListener('click', async () => {
+      if (!confirm('Delete the ENTIRE activity log? This cannot be undone.')) return;
+      if (!confirm('Really sure? Every log entry will be gone.')) return;
+      const res = await Cloud.adminClearLog({});
+      if (res.error) toastError(res.error); else { toastSuccess(res.deleted + ' row(s) cleared'); logState.offset = 0; drawLog(); }
+    });
   }
 
   // ---------------- lockdown ----------------

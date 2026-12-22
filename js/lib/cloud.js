@@ -371,6 +371,22 @@ window.Cloud = {
     if (error) return { error: error.message };
     return { rows: data || [] };
   },
+  async adminDeleteLogRows(ids) {
+    const sb = await this.sb();
+    const { data, error } = await sb.rpc('app_admin_delete_log', { p_ids: ids });
+    if (error) return { error: error.message };
+    return { deleted: data || 0 };
+  },
+  async adminClearLog(opts) {
+    const sb = await this.sb();
+    const o = opts || {};
+    const { data, error } = await sb.rpc('app_admin_clear_log', {
+      p_action: o.action || null, p_query: o.query || null,
+      p_from: o.from || null, p_to: o.to || null,
+    });
+    if (error) return { error: error.message };
+    return { deleted: data || 0 };
+  },
   async adminUsers() {
     const sb = await this.sb();
     const { data, error } = await sb.rpc('app_admin_users');

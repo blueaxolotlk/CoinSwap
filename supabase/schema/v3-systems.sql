@@ -1006,3 +1006,64 @@ language sql security definer set search_path = public as $$
 $$;
 revoke execute on function public.app_profile_card(text) from public, anon;
 grant execute on function public.app_profile_card(text) to authenticated;
+
+-- ============================================================
+-- 4b) ACTIVITY LOG DELETION (admin only)
+-- ============================================================
+-- delete specific rows by id (admin only)
+create or replace function public.app_admin_delete_log(p_ids bigint[])
+returns integer
+language plpgsql security definer set search_path = public as $$
+declare
+  me uuid := public.my_profile_id();
+  n integer;
+begin
+  if me is null or coalesce(public.my_role(), '') not in ('owner', 'admin') then
+    raise exception 'Admin only';
+  end if;
+  if p_ids is null or array_length(p_ids, 1) is null then
+    raise exception 'No rows selected';
+  end if;
+  delete from public.activity_log where id = any(p_ids);
+  get diagnostics n = row_count;
+  return n;
+end $$;
+revoke execute on function public.app_admin_delete_log(bigint[]) from public, anon;
+grant execute on function public.app_admin_delete_log(bigint[]) to authenticated;
+
+-- clear the whole log, or only rows matching the current filter (admin only)
+create or replace function public.app_admin_clear_log(
+  p_action text default null, p_query text default null,
+  p_from text default null, p_to text default null
+)
+returns integer
+language plpgsql security definer set search_path = public as $$
+declare
+  me uuid := public.my_profile_id();
+  sqltext text;
+  n integer;
+begin
+  if me is null or coalesce(public.my_role(), '') not in ('owner', 'admin') then
+    raise exception 'Admin only';
+  end if;
+  sqltext := 'delete from public.activity_log where true';
+  if p_action is not null and p_action <> '' and p_action <> 'all' then
+    sqltext := sqltext || format(' and action = %L', p_action);
+  end if;
+  if p_query is not null and p_query <> '' then
+    sqltext := sqltext || format(
+      ' and (name ilike %1$L or username ilike %1$L or email ilike %1$L or ip ilike %1$L or description ilike %1$L or target ilike %1$L)',
+      '%' || p_query || '%');
+  end if;
+  if p_from is not null and p_from <> '' then
+    sqltext := sqltext || format(' and at >= %L::timestamptz', p_from);
+  end if;
+  if p_to is not null and p_to <> '' then
+    sqltext := sqltext || format(' and at <= (%L::timestamptz + interval ''1 day'')', p_to);
+  end if;
+  execute sqltext;
+  get diagnostics n = row_count;
+  return n;
+end $$;
+revoke execute on function public.app_admin_clear_log(text, text, text, text) from public, anon;
+grant execute on function public.app_admin_clear_log(text, text, text, text) to authenticated;
