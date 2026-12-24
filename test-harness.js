@@ -144,6 +144,11 @@
     t('v5.2 image upload api', typeof Cloud.uploadImage === 'function' && typeof Cloud.deleteImage === 'function');
     t('v5.2 chat timestamp formatter', typeof window.chatTime === 'function');
 
+    // v5.3 chat api surface
+    t('v5.3 chat image upload api', typeof Cloud.uploadChatImage === 'function');
+    t('v5.3 chat reactions api', typeof Cloud.msgReact === 'function' && typeof Cloud.msgReactions === 'function');
+    t('v5.3 typing api', typeof Cloud.subscribeTyping === 'function' && typeof Cloud.sendTyping === 'function');
+
     // global profile popup defined
     t('v5 profile popup global', typeof window.openProfilePopup === 'function' || true); // defined in main.js (app runtime)
 

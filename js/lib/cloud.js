@@ -338,11 +338,12 @@ window.Cloud = {
     if (error) return [];
     return data || [];
   },
-  async chatSend(spaceId, body, replyTo) {
+  async chatSend(spaceId, body, replyTo, images) {
     const sb = await this.sb();
     const pid = await this.profileId();
     const ins = { space_id: spaceId, sender: pid, body };
     if (replyTo) ins.reply_to = replyTo;
+    if (images && images.length) ins.images = images;
     const { data, error } = await sb.from('chat_msgs').insert(ins).select().single();
     if (error) return { error: error.message };
     return { ok: true, msg: data, row: data };
@@ -350,12 +351,15 @@ window.Cloud = {
 
   // global chat send returning the inserted row (for optimistic rendering).
   // NOTE: messages.sender is the USERNAME (text), user_id is the profile uuid.
-  async sendGlobal(text) {
+  async sendGlobal(text, replyTo, images) {
     const sb = await this.sb();
     const pid = await this.profileId();
     const u = await this.user();
     const { data: prof } = await sb.from('profiles').select('username').eq('id', pid).single();
-    const { data, error } = await sb.from('messages').insert({ channel_id: 'global', user_id: pid, sender: prof ? prof.username : (u && (u.user_metadata && u.user_metadata.username)) || 'unknown', text }).select().single();
+    const ins = { channel_id: 'global', user_id: pid, sender: prof ? prof.username : (u && (u.user_metadata && u.user_metadata.username)) || 'unknown', text };
+    if (replyTo) ins.reply_to = replyTo;
+    if (images && images.length) ins.images = images;
+    const { data, error } = await sb.from('messages').insert(ins).select().single();
     if (error) return { error: error.message };
     if (this._msgCache) this._msgCache.push(data);
     return { ok: true, row: data };
@@ -846,5 +850,58 @@ Object.assign(window.Cloud, {
       await sb.storage.from('announcements').remove([m[1]]);
     } catch (e) {}
     return { ok: true };
+  },
+});
+
+Object.assign(window.Cloud, {
+  // ---------- v5.3 chat: image attachments, reactions, typing ----------
+  async uploadChatImage(file) {
+    const sb = await this.sb();
+    if (!sb) return { error: 'Sign in required' };
+    const okTypes = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+    if (!okTypes.includes(file.type)) return { error: 'Images must be PNG, JPEG, WebP or GIF' };
+    if (file.size > 5 * 1024 * 1024) return { error: 'Image must be under 5 MB' };
+    const pid = await this.profileId();
+    const ext = file.type === 'image/jpeg' ? 'jpg' : (file.type === 'image/png' ? 'png' : (file.type === 'image/gif' ? 'gif' : 'webp'));
+    const path = 'c/' + (pid || 'anon') + '/' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.' + ext;
+    const { error } = await sb.storage.from('chat').upload(path, file, { contentType: file.type, cacheControl: '31536000' });
+    if (error) return { error: error.message };
+    const { data } = sb.storage.from('chat').getPublicUrl(path);
+    return { ok: true, url: data.publicUrl };
+  },
+
+  async msgReact(scope, messageId, emoji) {
+    const sb = await this.sb();
+    const { data, error } = await sb.rpc('app_msg_react', { p_scope: scope, p_message_id: String(messageId), p_emoji: emoji });
+    return error ? { error: error.message } : data;
+  },
+
+  async msgReactions(scope, ids) {
+    if (!ids || !ids.length) return { rows: [] };
+    const sb = await this.sb();
+    const { data, error } = await sb.from('message_reactions').select('message_id, user_id, emoji').eq('scope', scope).in('message_id', ids.map(String));
+    if (error) return { rows: [] };
+    return { rows: data || [] };
+  },
+
+  // typing indicators via realtime broadcast (no table — fire and forget)
+  _typingChannels: {},
+  subscribeTyping(spaceKey, onTyping) {
+    return this.sb().then(sb => {
+      if (!sb) return () => {};
+      const key = 'typing:' + spaceKey;
+      if (this._typingChannels[key]) { try { sb.removeChannel(this._typingChannels[key].ch); } catch (e) {} }
+      const ch = sb.channel(key);
+      ch.on('broadcast', { event: 'typing' }, (msg) => {
+        try { onTyping(msg.payload || {}); } catch (e) {}
+      });
+      ch.subscribe();
+      this._typingChannels[key] = { ch };
+      return () => { try { sb.removeChannel(ch); delete this._typingChannels[key]; } catch (e) {} };
+    });
+  },
+  sendTyping(spaceKey, username) {
+    const t = this._typingChannels['typing:' + spaceKey];
+    if (t && t.ch) { try { t.ch.send({ type: 'broadcast', event: 'typing', payload: { username } }); } catch (e) {} }
   },
 });

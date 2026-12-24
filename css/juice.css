@@ -257,3 +257,45 @@ html.chat-compact .chat-msg .msg-main .msg-body { font-size: 12.5px; }
 html.high-contrast { filter: contrast(1.18); }
 html.underline-links a { text-decoration: underline !important; }
 html.big-cursor, html.big-cursor * { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3Cpath d='M4 2l22 12-9 2 5 9-4 2-5-9-7 6z' fill='white' stroke='black' stroke-width='2'/%3E%3C/svg%3E") 4 2, auto !important; }
+
+/* ================= v5.3 chat overhaul ================= */
+/* day dividers */
+.chat-day-divider { display: flex; align-items: center; gap: 10px; margin: 14px 0 6px; }
+.chat-day-divider::before, .chat-day-divider::after { content: ''; flex: 1; height: 1px; background: rgba(255,255,255,.09); }
+.chat-day-divider span { font-size: 10px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; color: rgba(255,255,255,.45); }
+
+/* grouped consecutive messages */
+.chat-msg.grouped { margin-top: 1px; }
+.chat-msg.grouped .msg-spacer { width: 30px; flex-shrink: 0; }
+.chat-msg .msg-actions { opacity: 0; transition: opacity .12s; }
+.chat-msg:hover .msg-actions { opacity: 1; }
+
+/* inline images in messages */
+.msg-imgs { display: grid; gap: 6px; margin-top: 6px; max-width: 380px; }
+.msg-imgs.one img { max-height: 300px; }
+.msg-imgs img { width: 100%; max-height: 220px; object-fit: cover; border-radius: 10px; border: 1px solid rgba(255,255,255,.1); cursor: zoom-in; }
+
+/* reaction chips */
+.msg-reactions { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
+.react-chip { font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.05); cursor: pointer; }
+.react-chip.mine { border-color: var(--accent, #7c5cff); background: color-mix(in srgb, var(--accent, #7c5cff) 18%, transparent); }
+.react-chip:hover { border-color: var(--accent, #7c5cff); }
+
+/* reaction + emoji pickers */
+.react-pick:hover, .emoji-pick:hover { background: rgba(255,255,255,.09); }
+.mention-opt.sel, .mention-opt:hover { background: rgba(124,92,255,.18); }
+
+/* typing indicator */
+.typing-dots { display: inline-flex; gap: 3px; align-items: center; margin-right: 4px; }
+.typing-dots i { width: 5px; height: 5px; border-radius: 50%; background: rgba(255,255,255,.5); display: inline-block; animation: typingBounce 1.2s infinite; }
+.typing-dots i:nth-child(2) { animation-delay: .18s; }
+.typing-dots i:nth-child(3) { animation-delay: .36s; }
+@keyframes typingBounce { 0%, 60%, 100% { transform: translateY(0); opacity: .5; } 30% { transform: translateY(-4px); opacity: 1; } }
+html.reduce-motion .typing-dots i { animation: none; }
+
+/* message hover action buttons */
+.msg-act { background: none; border: 1px solid transparent; border-radius: 6px; cursor: pointer; color: inherit; opacity: .65; padding: 1px 4px; font-size: 12px; }
+.msg-act:hover { opacity: 1; background: rgba(255,255,255,.08); }
+
+/* composer textarea */
+.chat-input-row textarea.input { line-height: 1.4; max-height: 120px; }

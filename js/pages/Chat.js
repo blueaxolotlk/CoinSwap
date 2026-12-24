@@ -45,17 +45,32 @@ CSPages['chat'] = async function (el) {
       <section class="chat3-main card">
         <header class="chat3-head" id="chat3-head">
           <div class="row">${icon('globe', 16)}<b id="chat3-title">Global</b><span class="tiny muted" id="chat3-sub"></span>
-          <div class="grow"></div><span id="chat3-head-extra"></span></div>
+          <div class="grow"></div><span id="chat3-head-extra"></span>
+          <input class="input" id="chat-search" placeholder="Search messages…" style="max-width:170px;padding:4px 8px;display:none">
+          <button class="btn ghost tiny" id="chat-search-btn" title="Search messages">${icon('sliders', 12)}</button>
+          </div>
         </header>
-        <div class="chat-messages chat3-messages" id="chat-messages"></div>
+        <div style="position:relative;flex:1;min-height:0;display:flex;flex-direction:column">
+          <div class="chat-messages chat3-messages" id="chat-messages"></div>
+          <button class="btn primary sm" id="chat-jump" title="Jump to latest" style="position:absolute;bottom:10px;right:14px;display:none;border-radius:50%;width:34px;height:34px;padding:0;box-shadow:0 4px 14px rgba(0,0,0,.35)">${icon('send', 14)}</button>
+        </div>
+        <div class="chat3-compose" id="typing-bar" style="display:none;padding:2px 14px"><span class="tiny muted" id="typing-label"></span></div>
         <div class="chat3-compose" id="reply-bar" style="display:none">
           <span class="tiny" id="reply-label"></span>
           <button class="btn ghost tiny" id="reply-cancel">${icon('x', 11)}</button>
         </div>
+        <div class="chat3-compose" id="attach-bar" style="display:none">
+          <span class="tiny muted">Attach:</span><div class="row" id="attach-thumbs" style="gap:6px;flex-wrap:wrap"></div>
+          <button class="btn ghost tiny" id="attach-cancel">${icon('x', 11)}</button>
+        </div>
         <div class="chat-input-row">
-          <input class="input" id="chat-input" placeholder="Say something nice… (@ to mention)" maxlength="300">
+          <button class="btn ghost" id="chat-emoji" title="Emoji" style="padding:0 10px">😊</button>
+          <label class="btn ghost" id="chat-attach-btn" title="Attach image" style="padding:0 10px;position:relative;cursor:pointer">${icon('image', 16)}<input type="file" id="chat-attach" accept="image/png,image/jpeg,image/webp,image/gif" multiple style="position:absolute;inset:0;opacity:0;cursor:pointer"></label>
+          <textarea class="input" id="chat-input" rows="1" placeholder="Say something nice… (@ to mention, Enter to send)" maxlength="300" style="resize:none;min-height:0"></textarea>
           <button class="btn primary" id="chat-send">${icon('send', 14)}</button>
         </div>
+        <div id="mention-popup" style="display:none;position:absolute;bottom:60px;left:52px;z-index:20;background:var(--card,#141822);border:1px solid rgba(255,255,255,.14);border-radius:10px;padding:4px;max-height:180px;overflow:auto;min-width:200px"></div>
+        <div id="emoji-popup" style="display:none;position:absolute;bottom:60px;left:8px;z-index:20;background:var(--card,#141822);border:1px solid rgba(255,255,255,.14);border-radius:10px;padding:8px;width:240px;grid-template-columns:repeat(8,1fr);gap:2px"></div>
       </section>
       <aside class="chat3-members" id="chat3-members" style="display:none">
         <div class="chat3-rail-label">Members</div>
@@ -118,37 +133,147 @@ CSPages['chat'] = async function (el) {
     return { name: idp ? idp.name(p || {}) : (p && p.username) || 'User', role: idp ? idp.roleIcon(p || {}, 12) : '', profile: p };
   }
 
-  function buildMsgNode(m, mine, isNew) {
+  const REACT_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🔥', '🎉', '👀'];
+  let reactionsByMsg = {}; // id -> { emoji: {count, mine} }
+
+  function buildMsgNode(m, mine, isNew, prevMsg) {
     const nm = nameOf(m.user_id || m.sender);
     const body = renderMentions(chatEsc(m.text || m.body || ''));
     const edited = m.edited_at ? '<span class="tiny muted">(edited)</span>' : '';
-    const acts = [];
+    const acts = [
+      `<button class="msg-act" data-react-btn="${m.id}" title="React">😊</button>`,
+      `<button class="msg-act" data-reply="${m.id}" title="Reply">${icon('send', 11)}</button>`,
+      `<button class="msg-act" data-copy="${m.id}" title="Copy">${icon('backpack', 11)}</button>`,
+    ];
     if (mine) acts.push(`<button class="msg-act" data-edit="${m.id}" title="Edit">${icon('sliders', 11)}</button>`);
     if (mine || isAdminViewer) acts.push(`<button class="msg-act" data-del="${m.id}" title="Delete">${icon('x', 11)}</button>`);
-    const rep = m.reply_body ? `<div class="msg-reply-line">${icon('send', 10)} <b>${chatEsc(m.reply_name || '')}</b>: ${chatEsc(m.reply_body.slice(0, 60))}</div>` : '';
+    // reply line: spaces fetch reply_body from the server; global resolves locally
+    let rep = '';
+    if (m.reply_body) {
+      rep = `<div class="msg-reply-line">${icon('send', 10)} <b>${chatEsc(m.reply_name || '')}</b>: ${chatEsc(m.reply_body.slice(0, 60))}</div>`;
+    } else if (m.reply_to) {
+      const target = msgIndex[String(m.reply_to)];
+      const tname = target ? nameOf(target.user_id || target.sender).name : 'message';
+      const tbody = target ? ((target.text || target.body || '').slice(0, 60)) : 'original message';
+      rep = `<div class="msg-reply-line" data-jump="${chatEsc(String(m.reply_to))}" style="cursor:pointer">${icon('send', 10)} <b>${chatEsc(tname)}</b>: ${chatEsc(tbody)}</div>`;
+    }
+    const imgs = (m.images || []);
+    const imgsHtml = imgs.length
+      ? `<div class="msg-imgs ${imgs.length === 1 ? 'one' : ''}">${imgs.map((u, i) => `<img src="${chatEsc(u)}" data-msg-lb="${i}" loading="lazy" alt="">`).join('')}</div>`
+      : '';
+    // grouping: same author, within 5 minutes of the previous message
+    const prevTime = prevMsg ? (prevMsg.ts || prevMsg.created_at) : null;
+    const myTime = m.ts || m.created_at;
+    const grouped = !!(prevMsg && (m.user_id || m.sender) === (prevMsg.user_id || prevMsg.sender)
+      && prevTime && myTime && (new Date(myTime) - new Date(prevTime)) < 5 * 60 * 1000);
+    const reactions = reactionsByMsg[m.id];
+    const reactHtml = reactions && Object.keys(reactions).length
+      ? `<div class="msg-reactions">${Object.entries(reactions).map(([e, r]) =>
+          `<button class="react-chip ${r.mine ? 'mine' : ''}" data-toggle-react="${m.id}" data-emoji="${e}">${e} ${r.count}</button>`).join(' ')}</div>`
+      : '';
     const div = document.createElement('div');
-    div.className = 'chat-msg' + (mine ? ' mine' : '') + (isNew ? ' msg-new' : '');
+    div.className = 'chat-msg' + (mine ? ' mine' : '') + (grouped ? ' grouped' : '') + (isNew ? ' msg-new' : '');
     div.dataset.msg = m.id;
-    div.innerHTML = `${avatarHtml(nm.profile, 30)}
+    div.innerHTML = `${grouped ? '<div class="msg-spacer"></div>' : avatarHtml(nm.profile, 30)}
       <div class="msg-main">
-        <div class="msg-meta"><span class="id-name id-clickable" data-user="${chatEsc(nm.profile ? nm.profile.username : '?')}" title="Open profile">${chatEsc(nm.name)}</span>${nm.role} · <span class="msg-time">${window.chatTime ? chatTime(m.ts || m.created_at) : D.fmtAgo(m.ts || m.created_at)}</span> ${edited}</div>
-        <div class="msg-body">${rep}${body}</div>
+        ${grouped ? '' : `<div class="msg-meta"><span class="id-name id-clickable" data-user="${chatEsc(nm.profile ? nm.profile.username : '?')}" title="Open profile">${chatEsc(nm.name)}</span>${nm.role} · <span class="msg-time">${window.chatTime ? chatTime(myTime) : D.fmtAgo(myTime)}</span> ${edited}</div>`}
+        <div class="msg-body">${rep}${body}${imgsHtml}</div>
+        ${reactHtml}
       </div>
       <div class="msg-actions">${acts.join('')}</div>`;
+    if (imgs.length) div.querySelectorAll('[data-msg-lb]').forEach(im => im.addEventListener('click', () => {
+      if (window.openLightbox) openLightbox(imgs, Number(im.dataset.msgLb));
+    }));
+    return div;
+  }
+
+  function dayDivider(ts) {
+    const d = new Date(ts);
+    const today = new Date();
+    const yest = new Date(Date.now() - 86400000);
+    const label = d.toDateString() === today.toDateString() ? 'Today'
+      : d.toDateString() === yest.toDateString() ? 'Yesterday'
+      : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
+    const div = document.createElement('div');
+    div.className = 'chat-day-divider';
+    div.innerHTML = `<span>${label}</span>`;
     return div;
   }
 
   function appendMsg(m, mine, scroll, isNew) {
     if (msgNodes.has(m.id)) return; // dedupe: keeps existing nodes stable
-    const node = buildMsgNode(m, mine, isNew);
-    msgNodes.set(m.id, node);
-    msgOrder.push(m.id);
     const emptyEl = listEl.querySelector('.empty-state');
     if (emptyEl) emptyEl.remove();
+    // day divider when the date changes
+    const prevId = msgOrder[msgOrder.length - 1];
+    const prevMsg = prevId ? msgIndex[prevId] : null;
+    if (!prevMsg || new Date(m.ts || m.created_at).toDateString() !== new Date(prevMsg.ts || prevMsg.created_at).toDateString()) {
+      const dd = dayDivider(m.ts || m.created_at);
+      dd.dataset.day = new Date(m.ts || m.created_at).toDateString();
+      msgNodes.set('day-' + dd.dataset.day + '-' + msgOrder.length, dd);
+      listEl.appendChild(dd);
+    }
+    const node = buildMsgNode(m, mine, isNew, prevMsg);
+    msgNodes.set(m.id, node);
+    msgOrder.push(m.id);
     listEl.appendChild(node);
     if (scroll) listEl.scrollTop = listEl.scrollHeight;
     if (isNew) setTimeout(() => node.classList.remove('msg-new'), 450);
   }
+
+  // ---------- reactions ----------
+  const reactedScope = () => currentSpace === 'global' ? 'global' : 'space';
+  async function fetchReactions() {
+    if (!cloudMode) return;
+    const ids = msgOrder.filter(id => !String(id).startsWith('tmp-'));
+    const res = await Cloud.msgReactions(reactedScope(), ids.slice(-120));
+    const map = {};
+    for (const r of (res.rows || [])) {
+      if (!map[r.message_id]) map[r.message_id] = {};
+      if (!map[r.message_id][r.emoji]) map[r.message_id][r.emoji] = { count: 0, mine: false };
+      map[r.message_id][r.emoji].count++;
+      if (r.user_id === cloudPid) map[r.message_id][r.emoji].mine = true;
+    }
+    reactionsByMsg = map;
+    // repaint reaction rows without rebuilding message nodes
+    for (const id of msgOrder) {
+      const node = msgNodes.get(id);
+      if (!node) continue;
+      const old = node.querySelector('.msg-reactions');
+      const r = reactionsByMsg[id];
+      if (old) old.remove();
+      if (r && Object.keys(r).length) {
+        const row = document.createElement('div');
+        row.className = 'msg-reactions';
+        row.innerHTML = Object.entries(r).map(([e, rr]) =>
+          `<button class="react-chip ${rr.mine ? 'mine' : ''}" data-toggle-react="${id}" data-emoji="${e}">${e} ${rr.count}</button>`).join(' ');
+        node.querySelector('.msg-main').appendChild(row);
+      }
+    }
+  }
+
+  function showReactPicker(anchorEl, msgId) {
+    closeReactPicker();
+    const pk = document.createElement('div');
+    pk.id = 'react-picker';
+    pk.style.cssText = 'position:fixed;z-index:99993;background:var(--card,#141822);border:1px solid rgba(255,255,255,.14);border-radius:10px;padding:4px;display:flex;gap:2px;box-shadow:0 6px 20px rgba(0,0,0,.4)';
+    const r = anchorEl.getBoundingClientRect();
+    pk.style.left = Math.min(r.left, window.innerWidth - 260) + 'px';
+    pk.style.top = Math.max(8, r.top - 44) + 'px';
+    pk.innerHTML = REACT_EMOJIS.map(e => `<button class="react-pick" data-emoji="${e}" style="font-size:16px;background:none;border:0;cursor:pointer;padding:4px;border-radius:6px">${e}</button>`).join('');
+    document.body.appendChild(pk);
+    pk.querySelectorAll('.react-pick').forEach(b => b.addEventListener('click', async () => {
+      const id = b.dataset.emoji;
+      closeReactPicker();
+      if (!cloudMode) return;
+      const res = await Cloud.msgReact(reactedScope(), msgId, id);
+      if (res && res.error) { toastError(res.error); return; }
+      fetchReactions();
+    }));
+    setTimeout(() => document.addEventListener('click', closeReactPickerOnce, { once: true }), 0);
+  }
+  function closeReactPickerOnce(e) { if (!e.target.closest('#react-picker')) closeReactPicker(); }
+  function closeReactPicker() { const p = document.getElementById('react-picker'); if (p) p.remove(); }
 
   // ---------- local history cache: messages render instantly on open ----------
   function cacheKey() {
@@ -279,13 +404,14 @@ CSPages['chat'] = async function (el) {
       resetList();
       if (cloudMode) await Cloud.fetchMessages();
       drawGlobal(true);
+      fetchReactions();
       input.placeholder = 'Say something nice… (@ to mention)';
       if (cloudMode) {
         unsub = await Cloud.subscribeGlobal(async () => {
           await Cloud.fetchMessages();
           drawGlobal(false);
         });
-        startPolling(async () => { await Cloud.fetchMessages(); drawGlobal(false); });
+        startPolling(async () => { await Cloud.fetchMessages(); drawGlobal(false); fetchReactions(); });
       }
       return;
     }
@@ -316,6 +442,8 @@ CSPages['chat'] = async function (el) {
     if (cloudMode) {
       unsub = await Cloud.subscribeSpace(id, () => incrementalSpace());
       startPolling(() => incrementalSpace());
+      startTyping(id);
+      fetchReactions();
     }
   }
 
@@ -328,7 +456,7 @@ CSPages['chat'] = async function (el) {
       if (!msgNodes.has(m.id) && !m.deleted) { appendMsg(m, m.sender === cloudPid, true, true); added++; }
       else if (m.deleted) removeMsg(m.id);
     }
-    if (fresh.length) lastTs = fresh[fresh.length - 1].created_at;
+    if (fresh.length) { lastTs = fresh[fresh.length - 1].created_at; fetchReactions(); }
   }
 
   let bootRendered = false;
@@ -364,6 +492,34 @@ CSPages['chat'] = async function (el) {
   listEl.addEventListener('click', (e) => {
     const nameEl = e.target.closest('.id-clickable');
     if (nameEl) { profilePopup(nameEl.dataset.user); return; }
+    const rb = e.target.closest('[data-react-btn]');
+    if (rb) { showReactPicker(rb, rb.dataset.reactBtn); return; }
+    const tr = e.target.closest('[data-toggle-react]');
+    if (tr) {
+      (async () => {
+        if (!cloudMode) return;
+        const res = await Cloud.msgReact(reactedScope(), tr.dataset.toggleReact, tr.dataset.emoji);
+        if (res && res.error) { toastError(res.error); return; }
+        fetchReactions();
+      })();
+      return;
+    }
+    const cp = e.target.closest('[data-copy]');
+    if (cp) {
+      const m = msgIndex[cp.dataset.copy];
+      if (m) { try { navigator.clipboard.writeText(m.text || m.body || ''); toastSuccess('Message copied'); } catch (err) { toastError('Copy failed'); } }
+      return;
+    }
+    const jump = e.target.closest('[data-jump]');
+    if (jump) {
+      const target = msgNodes.get(jump.dataset.jump);
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        target.style.transition = 'background .3s'; target.style.background = 'rgba(124,92,255,.12)';
+        setTimeout(() => { target.style.background = ''; }, 1200);
+      } else toastError('Original message not loaded');
+      return;
+    }
     const rep = e.target.closest('[data-reply]');
     if (rep) { setReply(rep.dataset.reply); return; }
     const ed = e.target.closest('[data-edit]');
@@ -444,9 +600,11 @@ CSPages['chat'] = async function (el) {
 
   function send() {
     const text = inputEl.value.trim();
-    if (!text) return;
-    if (Date.now() - lastSent < 1500) { toastError('Slow down! Wait a few seconds between messages.'); return; }
+    if (!text && !attachFiles.length) return;
+    if (text && Date.now() - lastSent < 1500) { toastError('Slow down! Wait a few seconds between messages.'); return; }
     lastSent = Date.now();
+    const reply = replyTo;
+    const files = attachFiles.slice();
     if (currentSpace === 'global') {
       // optimistic: show own message instantly
       if (!cloudMode) {
@@ -458,32 +616,201 @@ CSPages['chat'] = async function (el) {
         return;
       }
       const tempId = 'tmp-' + (++localSeq);
-      const optimistic = { id: tempId, user_id: cloudPid, text: clean(text), ts: D.nowISO() };
+      const optimistic = { id: tempId, user_id: cloudPid, text: clean(text), ts: D.nowISO(), images: files.map(f => f.previewUrl).filter(Boolean) };
       appendMsg(optimistic, true, true);
-      inputEl.value = '';
-      bumpCounter('msgsSent');
+      inputEl.value = ''; autoGrow(); clearAttachments(); bumpCounter('msgsSent');
       (async () => {
-        const res = await Cloud.sendGlobal(clean(text));
+        // upload attachments first
+        const urls = [];
+        for (const f of files) {
+          const up = await Cloud.uploadChatImage(f.file);
+          if (up.error) { toastError(up.error); continue; }
+          urls.push(up.url);
+        }
+        const res = await Cloud.sendGlobal(clean(text) || ' ', reply, urls.length ? urls : null);
         if (res.error) { toastError(res.error); removeMsg(tempId); inputEl.value = text; return; }
-        // swap the optimistic node for the real row
         removeMsg(tempId);
         if (res.row) { msgIndex[res.row.id] = res.row; appendMsg(res.row, true, true); lastTs = res.row.ts || lastTs; }
+        fetchReactions();
       })();
       return;
     }
-    inputEl.value = '';
-    bumpCounter('msgsSent');
+    inputEl.value = ''; autoGrow(); bumpCounter('msgsSent');
     (async () => {
-      const res = await Cloud.chatSend(currentSpace, clean(text), replyTo);
+      const urls = [];
+      for (const f of files) {
+        const up = await Cloud.uploadChatImage(f.file);
+        if (up.error) { toastError(up.error); continue; }
+        urls.push(up.url);
+      }
+      const res = await Cloud.chatSend(currentSpace, clean(text) || ' ', reply, urls.length ? urls : null);
       if (res.error) { toastError(res.error); return; }
       replyTo = null;
       el.querySelector('#reply-bar').style.display = 'none';
+      clearAttachments();
       if (res.row) { msgIndex[res.row.id] = res.row; appendMsg(res.row, true, true); if (res.row.created_at) lastTs = res.row.created_at; }
       else await incrementalSpace();
+      fetchReactions();
     })();
   }
   el.querySelector('#chat-send').addEventListener('click', send);
-  inputEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') send(); });
+  const emojiPopup = el.querySelector('#emoji-popup');
+  const mentionPopup = el.querySelector('#mention-popup');
+
+  // textarea autogrow + Enter/Shift+Enter
+  function autoGrow() {
+    inputEl.style.height = 'auto';
+    inputEl.style.height = Math.min(inputEl.scrollHeight, 120) + 'px';
+  }
+  inputEl.addEventListener('input', () => { autoGrow(); mentionSuggest(); sendTypingThrottled(); });
+  inputEl.addEventListener('keydown', (e) => {
+    if (mentionOpen && ['ArrowDown', 'ArrowUp', 'Tab'].includes(e.key)) { e.preventDefault(); mentionNav(e.key); return; }
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (mentionOpen) { mentionPick(mentionIdx); return; } send(); }
+    if (e.key === 'Escape' && mentionOpen) { mentionClose(); }
+  });
+
+  // ---------- attachments (images in chat) ----------
+  let attachFiles = []; // { file, previewUrl }
+  const attachBar = el.querySelector('#attach-bar');
+  const attachThumbs = el.querySelector('#attach-thumbs');
+  function drawAttachThumbs() {
+    attachThumbs.innerHTML = attachFiles.map((f, i) =>
+      `<span style="position:relative;display:inline-block"><img src="${f.previewUrl}" style="width:44px;height:44px;object-fit:cover;border-radius:8px;border:1px solid rgba(255,255,255,.15)"><button class="btn danger tiny" data-rm-at="${i}" style="position:absolute;top:-6px;right:-6px;width:18px;height:18px;padding:0;border-radius:50%;font-size:9px">✕</button></span>`).join('');
+    attachBar.style.display = attachFiles.length ? 'flex' : 'none';
+    attachThumbs.querySelectorAll('[data-rm-at]').forEach(b => b.addEventListener('click', () => { attachFiles.splice(Number(b.dataset.rmAt), 1); drawAttachThumbs(); }));
+  }
+  function clearAttachments() { attachFiles = []; drawAttachThumbs(); }
+  function addAttachment(file) {
+    if (attachFiles.length >= 4) { toastError('Max 4 images per message'); return; }
+    if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type)) { toastError('Images only (PNG, JPEG, WebP, GIF)'); return; }
+    if (file.size > 5 * 1024 * 1024) { toastError('Image must be under 5 MB'); return; }
+    attachFiles.push({ file, previewUrl: URL.createObjectURL(file) });
+    drawAttachThumbs();
+  }
+  el.querySelector('#chat-attach').addEventListener('change', (e) => {
+    Array.from(e.target.files || []).forEach(addAttachment);
+    e.target.value = '';
+  });
+  el.querySelector('#attach-cancel').addEventListener('click', clearAttachments);
+  inputEl.addEventListener('paste', (e) => {
+    const files = Array.from((e.clipboardData && e.clipboardData.files) || []);
+    if (files.length) { e.preventDefault(); files.forEach(addAttachment); }
+  });
+
+  // ---------- emoji picker ----------
+  const EMOJI_SET = ['😊','😂','😍','😎','🤔','😢','😭','😡','👍','👎','🙏','👏','🔥','💯','🎉','🎮','💰','⚡','⭐','❤️','💀','🤖','👀','🍕','🚀','🦊','🐧','🏆','😴','🤯','🥳','😱'];
+  emojiPopup.innerHTML = EMOJI_SET.map(e2 => `<button class="emoji-pick" style="background:none;border:0;cursor:pointer;font-size:18px;padding:2px" data-e="${e2}">${e2}</button>`).join('');
+  el.querySelector('#chat-emoji').addEventListener('click', (e) => {
+    e.stopPropagation();
+    emojiPopup.style.display = emojiPopup.style.display === 'grid' ? 'none' : 'grid';
+  });
+  emojiPopup.addEventListener('click', (e) => {
+    const b = e.target.closest('.emoji-pick');
+    if (!b) return;
+    const pos = inputEl.selectionStart || inputEl.value.length;
+    inputEl.value = inputEl.value.slice(0, pos) + b.dataset.e + inputEl.value.slice(pos);
+    emojiPopup.style.display = 'none';
+    inputEl.focus();
+  });
+  document.addEventListener('click', (e) => {
+    if (!emojiPopup.contains(e.target) && e.target.id !== 'chat-emoji') emojiPopup.style.display = 'none';
+  });
+
+  // ---------- @mention autocomplete ----------
+  let mentionOpen = false, mentionIdx = 0, mentionList = [];
+  function mentionSuggest() {
+    const upto = inputEl.value.slice(0, inputEl.selectionStart || 0);
+    const m = upto.match(/@([a-zA-Z0-9_]{0,20})$/);
+    if (!m || !cloudMode) { mentionClose(); return; }
+    const q = m[1].toLowerCase();
+    const all = Object.values(profilesCache)
+      .filter(p => p.username && (p.username.toLowerCase().startsWith(q) || (q === 'mods' && true)))
+      .slice(0, 8);
+    if (q === 'mods' || 'mods'.startsWith(q)) all.unshift({ username: 'mods', display_name: '@mods (all staff)', role: 'admin' });
+    if (!all.length) { mentionClose(); return; }
+    mentionList = all;
+    mentionOpen = true;
+    mentionIdx = 0;
+    mentionPopup.style.display = 'block';
+    mentionPopup.innerHTML = all.map((p, i) =>
+      `<button class="mention-opt ${i === 0 ? 'sel' : ''}" data-u="${chatEsc(p.username)}" style="display:block;width:100%;text-align:left;background:none;border:0;color:inherit;padding:5px 8px;cursor:pointer;border-radius:6px;font-size:13px">@${chatEsc(p.username)}${p.display_name && p.display_name !== p.username ? ' <span class="tiny muted">' + chatEsc(p.display_name) + '</span>' : ''}</button>`).join('');
+    mentionPopup.querySelectorAll('.mention-opt').forEach(b => b.addEventListener('click', () => mentionPick(Array.from(mentionPopup.querySelectorAll('.mention-opt')).indexOf(b))));
+  }
+  function mentionNav(key) {
+    mentionIdx = key === 'ArrowDown' ? (mentionIdx + 1) % mentionList.length : (mentionIdx - 1 + mentionList.length) % mentionList.length;
+    mentionPopup.querySelectorAll('.mention-opt').forEach((b, i) => b.classList.toggle('sel', i === mentionIdx));
+  }
+  function mentionPick(i) {
+    const p = mentionList[i];
+    if (!p) { mentionClose(); return; }
+    const upto = inputEl.value.slice(0, inputEl.selectionStart || 0).replace(/@[a-zA-Z0-9_]{0,20}$/, '@' + p.username + ' ');
+    inputEl.value = upto + inputEl.value.slice(inputEl.selectionStart || 0);
+    mentionClose();
+    inputEl.focus();
+  }
+  function mentionClose() { mentionOpen = false; mentionPopup.style.display = 'none'; }
+
+  // ---------- typing indicator ----------
+  let typingTimer = null, typingUsers = {};
+  function sendTypingThrottled() {
+    if (!cloudMode || !inputEl.value) return;
+    const now = Date.now();
+    if (sendTypingThrottled.t && now - sendTypingThrottled.t < 2500) return;
+    sendTypingThrottled.t = now;
+    const me = meProfile || {};
+    Cloud.sendTyping(currentSpace, me.display_name || me.username || 'someone');
+  }
+  function drawTyping() {
+    const names = Object.keys(typingUsers).filter(k => Date.now() - typingUsers[k] < 4000);
+    const bar = el.querySelector('#typing-bar');
+    if (!names.length) { bar.style.display = 'none'; return; }
+    bar.style.display = 'flex';
+    el.querySelector('#typing-label').innerHTML = '<span class="typing-dots"><i></i><i></i><i></i></span> ' + (names.length === 1 ? '<b>' + chatEsc(names[0]) + '</b> is typing…' : names.length === 2 ? '<b>' + chatEsc(names[0]) + '</b> and <b>' + chatEsc(names[1]) + '</b> are typing…' : 'Several people are typing…');
+  }
+  let unsubTyping = null;
+  function startTyping(key) {
+    if (!cloudMode) return;
+    if (unsubTyping) unsubTyping();
+    typingUsers = {};
+    Cloud.subscribeTyping(key, (payload) => {
+      if (payload.username && payload.username !== (meProfile || {}).username) {
+        typingUsers[payload.username] = Date.now();
+        drawTyping();
+      }
+    });
+  }
+
+  // ---------- jump to latest ----------
+  const jumpBtn = el.querySelector('#chat-jump');
+  listEl.addEventListener('scroll', () => {
+    const away = listEl.scrollHeight - listEl.scrollTop - listEl.clientHeight > 400;
+    jumpBtn.style.display = away ? 'block' : 'none';
+  });
+  jumpBtn.addEventListener('click', () => { listEl.scrollTop = listEl.scrollHeight; jumpBtn.style.display = 'none'; });
+
+  // ---------- search ----------
+  const searchInput = el.querySelector('#chat-search');
+  el.querySelector('#chat-search-btn').addEventListener('click', () => {
+    const show = searchInput.style.display === 'none';
+    searchInput.style.display = show ? '' : 'none';
+    if (!show) { searchInput.value = ''; applySearch(); searchInput.focus(); }
+  });
+  searchInput.addEventListener('input', applySearch);
+  searchInput.addEventListener('keydown', (e) => { if (e.key === 'Escape') { searchInput.value = ''; applySearch(); } });
+  function applySearch() {
+    const q = searchInput.value.trim().toLowerCase();
+    let hits = 0;
+    for (const id of msgOrder) {
+      const node = msgNodes.get(id);
+      if (!node) continue;
+      const m = msgIndex[id];
+      const match = !q || ((m.text || m.body || '').toLowerCase().includes(q));
+      node.style.display = match ? '' : 'none';
+      if (q && match) { hits++; node.style.background = 'rgba(124,92,255,.08)'; }
+      else node.style.background = '';
+    }
+    el.querySelector('#chat3-sub').textContent = q ? (hits + ' result' + (hits === 1 ? '' : 's')) : (currentSpace === 'global' ? 'everyone' : '');
+  }
 
   // ---------- wizards ----------
   el.querySelector('#new-group').addEventListener('click', () => groupWizard());
@@ -604,9 +931,12 @@ CSPages['chat'] = async function (el) {
     unsub = await Cloud.subscribeGlobal(async () => {
       await Cloud.fetchMessages();
       drawGlobal(false);
+      fetchReactions();
     });
+    startTyping('global');
+    fetchReactions();
     startPolling(async () => {
-      if (currentSpace === 'global') { await Cloud.fetchMessages(); drawGlobal(false); }
+      if (currentSpace === 'global') { await Cloud.fetchMessages(); drawGlobal(false); fetchReactions(); }
       else { await incrementalSpace(); }
     });
   } else {
