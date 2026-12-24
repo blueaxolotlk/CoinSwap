@@ -131,7 +131,7 @@ CSPages['chat'] = async function (el) {
     div.dataset.msg = m.id;
     div.innerHTML = `${avatarHtml(nm.profile, 30)}
       <div class="msg-main">
-        <div class="msg-meta"><span class="id-name id-clickable" data-user="${chatEsc(nm.profile ? nm.profile.username : '?')}" title="Open profile">${chatEsc(nm.name)}</span>${nm.role} · <span class="msg-time">${D.fmtAgo(m.ts || m.created_at)}</span> ${edited}</div>
+        <div class="msg-meta"><span class="id-name id-clickable" data-user="${chatEsc(nm.profile ? nm.profile.username : '?')}" title="Open profile">${chatEsc(nm.name)}</span>${nm.role} · <span class="msg-time">${window.chatTime ? chatTime(m.ts || m.created_at) : D.fmtAgo(m.ts || m.created_at)}</span> ${edited}</div>
         <div class="msg-body">${rep}${body}</div>
       </div>
       <div class="msg-actions">${acts.join('')}</div>`;

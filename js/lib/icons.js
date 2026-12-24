@@ -82,12 +82,18 @@
     'g-ngon': '<svg viewBox="0 0 64 64"><polygon points="32,6 57,50 7,50" fill="none" stroke="#7ed957" stroke-width="5"/><circle cx="32" cy="38" r="7" fill="#7ed957"/></svg>',
     'g-paperio': '<svg viewBox="0 0 64 64"><rect x="6" y="6" width="52" height="52" rx="8" fill="#2b6cd4"/><path d="M14 44V20c0-3 2-6 6-6h18" stroke="#fff" stroke-width="6" fill="none" stroke-linecap="round"/></svg>',
     'g-retrobowl': '<svg viewBox="0 0 64 64"><ellipse cx="32" cy="32" rx="24" ry="16" transform="rotate(-30 32 32)" fill="#8b5a2b"/><path d="M22 42l20-20M26 26l4 4M34 18l4 4M18 34l4 4" stroke="#fff" stroke-width="2.4"/></svg>',
-    'g-spacebar': '<svg viewBox="0 0 64 64"><rect x="6" y="24" width="52" height="16" rx="6" fill="#5a6d8a"/><rect x="10" y="27" width="44" height="7" rx="3" fill="#8fa3c0"/></svg>',
+    'g-spacebar': '<svg viewBox="0 0 64 64"><rect x="4" y="4" width="56" height="56" rx="12" fill="#1f2630"/><rect x="8" y="26" width="48" height="16" rx="5" fill="#5a6d8a"/><rect x="11" y="28" width="42" height="8" rx="3" fill="#8fa3c0"/><path d="M16 14l4-6 4 6M44 14l-4-6-4 6" stroke="#8fa3c0" stroke-width="2" fill="none" stroke-linecap="round"/></svg>',
   };
   window.gameCover = function (g) {
     const art = g.art || 'games';
     const pal = ART_PALETTE[art] || 'slate';
+    const img = (window.GAME_IMAGES || {})[g.id];
     const logo = GAME_LOGOS[g.id];
+    if (img) {
+      return '<div class="game-thumb cover cover-' + pal + ' cover-official">' +
+        '<img class="cover-img" src="' + img + '" alt="" draggable="false">' +
+        '</div>';
+    }
     const mark = logo
       ? '<div class="cover-glyph game-logo">' + logo + '</div>'
       : '<div class="cover-glyph">' + icon(art, 52) + '</div>';

@@ -255,6 +255,20 @@ function launch(el, gameId) {
       sandbox="allow-scripts allow-same-origin allow-forms"></iframe>`;
   document.body.appendChild(wrap);
   document.body.style.overflow = 'hidden';
+  if (localStorage.getItem('v5.gameFps') === '1') {
+    const fpsEl = document.createElement('span');
+    fpsEl.className = 'tiny';
+    fpsEl.style.cssText = 'opacity:.7;color:#fff;font-variant-numeric:tabular-nums';
+    wrap.querySelector('div').appendChild(fpsEl);
+    let frames = 0, fpsLast = Date.now();
+    (function fpsLoop() {
+      if (!document.body.contains(wrap)) return;
+      frames++;
+      const now = Date.now();
+      if (now - fpsLast >= 1000) { fpsEl.textContent = frames + ' FPS'; frames = 0; fpsLast = now; }
+      requestAnimationFrame(fpsLoop);
+    })();
+  }
 
   D.incrementGamesPlayed(session.id);
   E.checkFirstGameAchievement(session.id);
@@ -281,12 +295,14 @@ function launch(el, gameId) {
       updateCoins();
     }
     const t = wrap.querySelector('#session-timer');
+    if (t && localStorage.getItem('v5.gameHideTimer') === '1') { t.style.display = 'none'; return; }
     if (t) t.textContent = Math.round((Date.now() - startedAt) / 60000) + 'm';
   }, 30000);
 
-  const exitOnEsc = (e) => { if (e.key === 'Escape') finish(); };
+  const maybeFinish = () => { if (localStorage.getItem('v5.gameConfirmExit') === '1' && !confirm('Close this game? Playtime is saved either way.')) return; finish(); };
+  const exitOnEsc = (e) => { if (e.key === 'Escape') maybeFinish(); };
   document.addEventListener('keydown', exitOnEsc);
-  wrap.querySelector('#game-exit').addEventListener('click', finish);
+  wrap.querySelector('#game-exit').addEventListener('click', maybeFinish);
 
   // Reward bridge: the embedded game messages the parent window.
   const onMessage = (e) => {

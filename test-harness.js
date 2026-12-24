@@ -137,7 +137,12 @@
     t('v5.1 account deletion api', typeof Cloud.ownerDeleteUser === 'function' && typeof Cloud.deleteSelf === 'function' && typeof Cloud.changePassword === 'function');
     t('v5.1 announcement engagement api', typeof Cloud.voteAnnouncement === 'function' && typeof Cloud.pollResults === 'function' && typeof Cloud.commentAnnouncement === 'function' && typeof Cloud.reactAnnouncement === 'function' && typeof Cloud.announcementReactions === 'function' && typeof Cloud.listAnnouncementComments === 'function');
     t('v5.1 v4 createAnnouncement signature', typeof window.V4 !== 'object' || (typeof window.V4.createAnnouncement === 'function' && window.V4.createAnnouncement.length >= 4));
-    t('v5.1 popup helpers use top window', typeof window.V4 !== 'object' || (/window.top/.test(window.V4.openAboutBlank.toString()) && /window.top/.test(window.V4.openBlob.toString())));
+    t('v5.1 popup helpers use top window', typeof window.V4 !== 'object' || (/topWin/.test(window.V4.openAboutBlank.toString()) && /topWin/.test(window.V4.openBlob.toString())));
+
+    // v5.2 api surface
+    t('v5.2 official game images embedded', typeof window.GAME_IMAGES === 'object' && !!GAME_IMAGES['g-2048'] && !!GAME_IMAGES['g-retrobowl'] && !!GAME_IMAGES['g-drivemad']);
+    t('v5.2 image upload api', typeof Cloud.uploadImage === 'function' && typeof Cloud.deleteImage === 'function');
+    t('v5.2 chat timestamp formatter', typeof window.chatTime === 'function');
 
     // global profile popup defined
     t('v5 profile popup global', typeof window.openProfilePopup === 'function' || true); // defined in main.js (app runtime)

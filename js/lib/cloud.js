@@ -818,3 +818,33 @@ Object.assign(window.Cloud, {
     return error ? { error: error.message } : data;
   },
 });
+
+Object.assign(window.Cloud, {
+  // ---------- announcement image uploads (Supabase Storage) ----------
+  // Accepts a File/Blob, validates type + size, uploads, returns the public URL.
+  async uploadImage(file) {
+    const sb = await this.sb();
+    if (!sb) return { error: 'Sign in required' };
+    const okTypes = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+    if (!okTypes.includes(file.type)) return { error: 'Images must be PNG, JPEG, WebP or GIF' };
+    if (file.size > 5 * 1024 * 1024) return { error: 'Image must be under 5 MB' };
+    const pid = await this.profileId();
+    const ext = file.type === 'image/jpeg' ? 'jpg' : (file.type === 'image/png' ? 'png' : (file.type === 'image/gif' ? 'gif' : 'webp'));
+    const path = pid ? ('u/' + pid + '/' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.' + ext) : ('m/' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.' + ext);
+    const { error } = await sb.storage.from('announcements').upload(path, file, { contentType: file.type, cacheControl: '31536000' });
+    if (error) return { error: error.message };
+    const { data } = sb.storage.from('announcements').getPublicUrl(path);
+    return { ok: true, url: data.publicUrl };
+  },
+  // Best-effort cleanup when an announcement with uploads is deleted
+  async deleteImage(url) {
+    try {
+      const sb = await this.sb();
+      if (!sb || !url) return { ok: true };
+      const m = String(url).match(/\/storage\/v1\/object\/public\/announcements\/(.+)$/);
+      if (!m) return { ok: true };
+      await sb.storage.from('announcements').remove([m[1]]);
+    } catch (e) {}
+    return { ok: true };
+  },
+});
