@@ -149,6 +149,10 @@
     t('v5.3 chat reactions api', typeof Cloud.msgReact === 'function' && typeof Cloud.msgReactions === 'function');
     t('v5.3 typing api', typeof Cloud.subscribeTyping === 'function' && typeof Cloud.sendTyping === 'function');
 
+    // v5.4 api surface
+    t('v5.4 close space api', typeof Cloud.chatCloseSpace === 'function');
+    t('v5.4 official art ids', ['g-2048','g-retrobowl','g-drivemad'].every(id => !!window.GAME_IMAGES[id]));
+
     // global profile popup defined
     t('v5 profile popup global', typeof window.openProfilePopup === 'function' || true); // defined in main.js (app runtime)
 

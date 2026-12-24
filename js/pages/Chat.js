@@ -365,10 +365,10 @@ CSPages['chat'] = async function (el) {
     el.querySelector('#server-section').style.display = servers.length ? '' : 'none';
     dmList.innerHTML = dms.map(s => {
       const other = (s.members || []).find(m2 => m2.username !== meProfile.username) || { username: 'unknown' };
-      return `<button class="chat3-space" data-space="${s.id}">${icon('user', 14)}<span>${chatEsc(other.username)}</span></button>`;
+      return `<button class="chat3-space" data-space="${s.id}">${icon('user', 14)}<span>${chatEsc(other.username)}</span><span class="chat3-close" data-close-space="${s.id}" title="Close conversation" style="margin-left:auto;opacity:.45;cursor:pointer;padding:0 4px;border-radius:6px">${icon('x', 11)}</span></button>`;
     }).join('');
     gList.innerHTML = groups.map(s =>
-      `<button class="chat3-space" data-space="${s.id}">${icon('users', 14)}<span>${chatEsc(s.title || 'Group')}</span><span class="tiny muted">(${(s.members || []).length})</span></button>`
+      `<button class="chat3-space" data-space="${s.id}">${icon('users', 14)}<span>${chatEsc(s.title || 'Group')}</span><span class="tiny muted">(${(s.members || []).length})</span><span class="chat3-close" data-close-space="${s.id}" title="Leave group" style="margin-left:auto;opacity:.45;cursor:pointer;padding:0 4px;border-radius:6px">${icon('x', 11)}</span></button>`
     ).join('');
     sList.innerHTML = servers.map(s =>
       `<button class="chat3-space" data-space="${s.id}">${icon('shield', 14)}<span>${chatEsc(s.title || 'Server')}</span></button>` +
@@ -385,8 +385,22 @@ CSPages['chat'] = async function (el) {
     // wire only the dynamic space buttons (Global keeps its own single handler)
     el.querySelectorAll('.chat3-space[data-space]').forEach(b => {
       if (b.id === 'sp-global') return;
-      b.addEventListener('click', () => selectSpace(b.dataset.space));
+      b.addEventListener('click', (e) => {
+        const close = e.target.closest('[data-close-space]');
+        if (close) { closeSpace(close.dataset.closeSpace); return; }
+        selectSpace(b.dataset.space);
+      });
     });
+  }
+
+  // close a DM / leave a group — removes it from your rail (other user keeps theirs)
+  async function closeSpace(id) {
+    if (!confirm('Close this conversation? It will disappear from your list. The other person keeps theirs, and they can message you again later.')) return;
+    const res = await Cloud.chatCloseSpace(id);
+    if (res.error) { toastError(res.error); return; }
+    if (currentSpace === id) { currentSpace = 'global'; await selectSpace('global'); }
+    await loadSpaces();
+    toastSuccess('Conversation closed');
   }
 
   async function selectSpace(id) {
@@ -583,6 +597,7 @@ CSPages['chat'] = async function (el) {
     }
     if (!cloudMode && !isGlobal) await Cloud.chatDelete(id);
     removeMsg(id); // vanish everywhere — no placeholder
+    fetchReactions();
     if (!cloudMode && isGlobal) {
       const rows = D.getTable('messages').filter(m => m.id !== id);
       D.save('messages', rows);

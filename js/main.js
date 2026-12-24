@@ -108,7 +108,22 @@ async function handleRoute() {
       document.body.appendChild(note);
     }
   } catch (e) { if (e && e.message === 'banned') return; }
-})();window.addEventListener('hashchange', handleRoute);
+})();// fade-in for content images + graceful broken-image fallback
+document.addEventListener('load', (e) => {
+  const t = e.target;
+  if (t && t.tagName === 'IMG') t.classList.add('loaded');
+}, true);
+document.addEventListener('error', (e) => {
+  const t = e.target;
+  if (t && t.tagName === 'IMG' && (t.dataset.lb !== undefined || t.closest('.msg-imgs, .ann-gal'))) {
+    t.style.cssText += ';display:flex;align-items:center;justify-content:center;min-height:80px;background:rgba(255,255,255,.05);color:rgba(255,255,255,.4);font-size:12px';
+    t.alt = 'Image failed to load';
+    t.src = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><text x="60" y="45" text-anchor="middle" fill="rgba(255,255,255,.4)" font-family="sans-serif" font-size="12">image unavailable</text></svg>');
+    t.classList.add('loaded');
+  }
+}, true);
+
+window.addEventListener('hashchange', handleRoute);
 window.addEventListener('coinswap:refresh', handleRoute);
 window.addEventListener('coinswap:refresh', () => { if (window.V4) V4.startHeartbeat(); });
 window.addEventListener('coinswap:refresh', () => { if (window.Permissions) Permissions.load(true); });

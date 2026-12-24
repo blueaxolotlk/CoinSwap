@@ -905,3 +905,12 @@ Object.assign(window.Cloud, {
     if (t && t.ch) { try { t.ch.send({ type: 'broadcast', event: 'typing', payload: { username } }); } catch (e) {} }
   },
 });
+
+Object.assign(window.Cloud, {
+  // ---------- v5.4: close a DM / group (leave conversation) ----------
+  async chatCloseSpace(spaceId) {
+    const sb = await this.sb();
+    const { error } = await sb.rpc('app_chat_close_space', { p_space_id: spaceId });
+    return error ? { error: error.message } : { ok: true };
+  },
+});

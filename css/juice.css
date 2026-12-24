@@ -299,3 +299,48 @@ html.reduce-motion .typing-dots i { animation: none; }
 
 /* composer textarea */
 .chat-input-row textarea.input { line-height: 1.4; max-height: 120px; }
+
+/* ================= v5.4: global UX polish ================= */
+/* cards: subtle lift on hover, smoother press */
+.card { transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease; }
+.card.hoverable:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(0,0,0,.25); border-color: rgba(255,255,255,.16); }
+html.reduce-motion .card { transition: none; }
+
+/* game covers: gentle zoom on hover */
+.game-card, [data-game] { position: relative; }
+.game-card .cover-official .cover-img, [data-game] .cover-official .cover-img { transition: transform .25s ease; }
+.game-card:hover .cover-official .cover-img, [data-game]:hover .cover-official .cover-img { transform: scale(1.04); }
+html.reduce-motion .cover-img { transition: none !important; }
+
+/* buttons: press feedback */
+.btn:active { transform: scale(.97); }
+.btn { transition: transform .08s ease, background .12s ease, border-color .12s ease, opacity .12s ease; }
+
+/* custom scrollbars (webkit) */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(255,255,255,.14); border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,.24); border: 2px solid transparent; background-clip: padding-box; }
+
+/* better empty states */
+.empty-state { color: rgba(255,255,255,.45); text-align: center; padding: 40px 16px; border: 1px dashed rgba(255,255,255,.12); border-radius: 12px; }
+
+/* chat rail: close button appears on hover */
+.chat3-close { opacity: 0 !important; transition: opacity .12s; }
+.chat3-space:hover .chat3-close { opacity: .7 !important; }
+.chat3-close:hover { opacity: 1 !important; background: rgba(248,113,113,.2); }
+
+/* toast stack: nicer entrance */
+.toast { animation: toastIn .2s ease both; }
+@keyframes toastIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+html.reduce-motion .toast { animation: none; }
+
+/* images: soft fade-in on insertion (works for cached images too) */
+img[data-lb], .msg-imgs img, .ann-gal img, .cover-official .cover-img { animation: imgIn .3s ease both; }
+@keyframes imgIn { from { opacity: 0; } to { opacity: 1; } }
+html.reduce-motion img { animation: none; }
+
+/* page content: soft entrance */
+#content.page-enter { animation: pageIn .18s ease both; }
+@keyframes pageIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+html.reduce-motion #content.page-enter { animation: none; }

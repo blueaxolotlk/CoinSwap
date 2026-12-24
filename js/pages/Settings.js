@@ -791,6 +791,7 @@ CSPages['settings'] = async function (el) {
         <h3 style="margin:0 0 .5rem">${icon('games', 15)} Game Player</h3>
         <label class="row small mb8" style="gap:6px"><input type="checkbox" id="g-fps" ${localStorage.getItem('v5.gameFps') === '1' ? 'checked' : ''}> Show FPS counter while playing</label>
         <label class="row small mb8" style="gap:6px"><input type="checkbox" id="g-confirm" ${localStorage.getItem('v5.gameConfirmExit') === '1' ? 'checked' : ''}> Ask for confirmation before closing a game</label>
+        <label class="row small mb8" style="gap:6px"><input type="checkbox" id="g-scale" ${localStorage.getItem('v5.gameScaleUp') !== '0' ? 'checked' : ''}> Scale up small/mobile-sized games to fill the screen</label>
         <label class="row small" style="gap:6px"><input type="checkbox" id="g-timer" ${localStorage.getItem('v5.gameHideTimer') === '1' ? 'checked' : ''}> Hide the session timer</label>
         <p class="tiny muted mt8">Your playtime counts toward achievements either way.</p>
         <button class="btn primary sm mt8" id="g-save">Apply</button>
@@ -804,6 +805,7 @@ CSPages['settings'] = async function (el) {
     const save = () => {
       localStorage.setItem('v5.gameFps', body.querySelector('#g-fps').checked ? '1' : '0');
       localStorage.setItem('v5.gameConfirmExit', body.querySelector('#g-confirm').checked ? '1' : '0');
+      localStorage.setItem('v5.gameScaleUp', body.querySelector('#g-scale').checked ? '1' : '0');
       localStorage.setItem('v5.gameHideTimer', body.querySelector('#g-timer').checked ? '1' : '0');
       localStorage.setItem('v5.achToast', body.querySelector('#g-ach-toast').checked ? '1' : '0');
       toastSuccess('Game settings applied');
