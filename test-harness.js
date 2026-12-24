@@ -153,6 +153,14 @@
     t('v5.4 close space api', typeof Cloud.chatCloseSpace === 'function');
     t('v5.4 official art ids', ['g-2048','g-retrobowl','g-drivemad'].every(id => !!window.GAME_IMAGES[id]));
 
+    // v5.5: easier XP
+    const xpBefore = D.getProfileByUser(uid).xp || 0;
+    E.recordPlaytime(uid, 5); E.recordPlaytime(uid, 5); E.recordPlaytime(uid, 5);
+    const pAfter = D.getProfileByUser(uid);
+    t('v5.5 playtime milestone gives XP', (pAfter.xp || 0) >= xpBefore + 5);
+    t('v5.5 xp curve flattened', E.ECONOMY.baseXp === 80 && E.ECONOMY.growthPerLevel === 40);
+    t('v5.5 game xp multiplier', E.ECONOMY.xpMultiplier === 2);
+
     // global profile popup defined
     t('v5 profile popup global', typeof window.openProfilePopup === 'function' || true); // defined in main.js (app runtime)
 

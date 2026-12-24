@@ -102,6 +102,8 @@ CSPages['marketplace'] = async function (el) {
     // escrow-style: coins move immediately, order created for delivery
     E.debitCoins(session.id, l.price, 'marketplace_buy', `Bought ${l.title} from ${sellerName(l.seller)}`);
     E.awardCoins(l.seller, { amount: l.price, type: 'marketplace_sale', description: `Sold ${l.title}` });
+    E.awardXp(l.seller, 25, 'Marketplace sale');
+    E.awardXp(session.id, 10, 'Marketplace purchase');
     D.updateRow('listings', l.id, { status: 'sold' });
     D.insertRow('orders', {
       id: D.uidPrefixed('o'), listing_id: l.id, title: l.title, price: l.price,

@@ -5,13 +5,17 @@
 // ---------- configuration (centralized, admin-adjustable) ----------
 const ECONOMY = {
   // XP curve: xp needed to go from level n to n+1 = baseXp + growth * (n-1)
-  baseXp: 100,
-  growthPerLevel: 50,
+  baseXp: 80,
+  growthPerLevel: 40,
   // Playtime rewards: [intervalMinutes, coins] pairs, checked in order.
   playIntervals: [[15, 5], [45, 10], [90, 20], [180, 40], [360, 80], [1440, 200]],
   dailyReward: 25,
   dailyStreakBonus: 10, // extra coins per consecutive day (max 5x)
   gameRewardCap: 500,   // max coins a single game session can report (server-enforced in prod)
+  xpMultiplier: 2,      // game-reported XP is doubled — leveling should feel rewarding
+  sessionXp: 10,        // XP for a game session of 5+ minutes
+  sessionXpPerMin: 1,   // bonus XP per minute past 5 (capped)
+  sessionXpCap: 30,
   usernameChangeCost: 500,
 };
 
@@ -104,7 +108,10 @@ function recordPlaytime(userId, minutes) {
       reward += coins;
     }
   }
-  if (reward > 0) awardCoins(userId, { amount: reward, type: 'playtime', description: 'Playtime milestone reward' });
+  if (reward > 0) {
+    awardCoins(userId, { amount: reward, type: 'playtime', description: 'Playtime milestone reward' });
+    awardXp(userId, Math.max(5, Math.round(reward / 2)), 'Playtime milestone');
+  }
   return reward;
 }
 function claimedRow(userId) {
@@ -155,7 +162,7 @@ function claimDailyReward(userId) {
   window.__cloudSuppress = (window.__cloudSuppress || 0) + 1;
   try {
     awardCoins(userId, { amount, type: 'daily', description: `Daily reward (streak ${streak})` });
-    awardXp(userId, 10, 'Daily reward claimed');
+    awardXp(userId, 25 + Math.min(5, streak - 1) * 5, 'Daily reward (streak ' + streak + ')');
   } finally { window.__cloudSuppress--; }
   if (window.Cloud) Cloud.claimDaily().catch(() => {});
   if (window.Fx) { Fx.confetti({ count: 70, originY: 0.25, spread: 22 }); }
@@ -178,7 +185,7 @@ function purchaseItem(userId, itemId) {
   try {
     debitCoins(userId, item.price, 'purchase', `Bought ${item.name}`);
     D.addToInventory(userId, itemId);
-    awardXp(userId, 15, 'Shop purchase');
+    awardXp(userId, 30, 'Shop purchase');
     unlockAchievement(userId, 'a-2');
   } finally { window.__cloudSuppress--; }
   if (window.Cloud) Cloud.purchaseItem(itemId)

@@ -634,6 +634,16 @@ CSPages['chat'] = async function (el) {
       const optimistic = { id: tempId, user_id: cloudPid, text: clean(text), ts: D.nowISO(), images: files.map(f => f.previewUrl).filter(Boolean) };
       appendMsg(optimistic, true, true);
       inputEl.value = ''; autoGrow(); clearAttachments(); bumpCounter('msgsSent');
+      // first message of the day earns a little XP
+      try {
+        const today = D.todayStr();
+        if (localStorage.getItem('v5.chatXpDay') !== today) {
+          localStorage.setItem('v5.chatXpDay', today);
+          const res = E ? E.awardXp(cloudPid || session.id, 5, 'Chatty today') : null;
+          if (res && res.leveledUp) toastSuccess(`${icon('star', 16)} LEVEL UP! You reached level ${res.level}!`);
+          updateCoins();
+        }
+      } catch (e) {}
       (async () => {
         // upload attachments first
         const urls = [];

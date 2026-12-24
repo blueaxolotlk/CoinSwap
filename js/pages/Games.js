@@ -313,6 +313,15 @@ function launch(el, gameId) {
     document.removeEventListener('keydown', exitOnEsc);
     const mins = Math.round((Date.now() - lastBeat) / 60000);
     if (mins >= 1) E.recordPlaytime(session.id, mins);
+    // v5.5: session XP — playing a game for 5+ minutes earns XP by itself
+    const totalMins = Math.round((Date.now() - startedAt) / 60000);
+    if (totalMins >= 5) {
+      const amt = Math.min(E.ECONOMY.sessionXpCap, E.ECONOMY.sessionXp + Math.max(0, totalMins - 5) * E.ECONOMY.sessionXpPerMin);
+      const res = E.awardXp(session.id, amt, 'Playing ' + g.name);
+      if (res && res.leveledUp) {
+        setTimeout(() => toastSuccess(`${icon('star', 16)} LEVEL UP! You reached level ${res.level}!`), 600);
+      }
+    }
     wrap.remove();
     document.body.style.overflow = '';
     window.dispatchEvent(new Event('coinswap:refresh'));
@@ -340,7 +349,7 @@ function launch(el, gameId) {
     const d = e.data;
     if (!d || d.type !== 'COINSWAP_REWARD') return;
     const coins = Math.max(0, Math.min(Math.round(Number(d.coins) || 0), E.ECONOMY.gameRewardCap));
-    const xp = Math.max(0, Math.min(Math.round(Number(d.xp) || 0), 100));
+    const xp = Math.max(0, Math.min(Math.round((Number(d.xp) || 0) * E.ECONOMY.xpMultiplier), 200));
     if (coins > 0) {
       E.awardCoins(session.id, { amount: coins, type: 'game', description: `Played ${g.name}` });
     }
