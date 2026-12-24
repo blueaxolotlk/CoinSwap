@@ -1,10 +1,11 @@
 // ============================================================
-// Coin Swap — chat overhaul (Discord-style).
-//  - left rail: Global + DMs + Groups (max 10 members)
-//  - messages: replies, edit, delete (hover actions)
-//  - click a name -> profile popup (info / friend / follow / DM)
-//  - identity display setting + role icons (owner/admin only)
-//  - logging is automatic server-side (global sends excluded)
+// Coin Swap — chat overhaul v5 (Discord-style).
+//  - servers (owner-created) with channels + Global + DMs + Groups
+//  - realtime delivery (supabase channel) with poll fallback
+//  - optimistic self-messages, stable keyed rendering (no flicker)
+//  - delete removes the message everywhere (hard delete)
+//  - @mentions + @mods pings (notification triggers server-side)
+//  - profile popup on any .id-clickable[data-user] element
 // ============================================================
 
 const BLOCKED = ['badword1', 'badword2'];
@@ -18,6 +19,12 @@ function chatEsc(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+// render @mentions + @mods as highlighted spans (after escaping)
+function renderMentions(safeText) {
+  return safeText.replace(/@([a-zA-Z0-9_]{2,20}|mods)/g, (m, u) =>
+    '<span class="mention">@' + u + '</span>');
+}
+
 CSPages['chat'] = async function (el) {
   const session = getSessionUser();
   if (!session) { el.innerHTML = '<div class="empty-state">Please log in.</div>'; return; }
@@ -28,6 +35,7 @@ CSPages['chat'] = async function (el) {
       <aside class="chat3-rail">
         <div class="chat3-rail-head">${icon('chat', 15)} Conversations</div>
         <button class="chat3-space active" data-space="global" id="sp-global">${icon('globe', 15)}<span>Global</span></button>
+        <div class="chat3-rail-section" id="server-section" style="display:none"><div class="chat3-rail-label">Servers</div><div id="server-list"></div>${isOwner() ? `<button class="btn ghost sm" id="new-server" style="width:100%">${icon('plus', 12)} New server</button>` : ''}</div>
         <div class="chat3-rail-section" id="dm-section"><div class="chat3-rail-label">Direct messages</div><div id="dm-list"></div></div>
         <div class="chat3-rail-section"><div class="chat3-rail-label">Groups</div><div id="group-list"></div></div>
         <div class="chat3-rail-section" id="online-now"><div class="chat3-rail-label">Online now</div><div class="tiny muted" style="padding:.2rem 0">Loading…</div></div>
@@ -36,7 +44,8 @@ CSPages['chat'] = async function (el) {
       </aside>
       <section class="chat3-main card">
         <header class="chat3-head" id="chat3-head">
-          <div class="row">${icon('globe', 16)}<b id="chat3-title">Global</b><span class="tiny muted" id="chat3-sub"></span></div>
+          <div class="row">${icon('globe', 16)}<b id="chat3-title">Global</b><span class="tiny muted" id="chat3-sub"></span>
+          <div class="grow"></div><span id="chat3-head-extra"></span></div>
         </header>
         <div class="chat-messages chat3-messages" id="chat-messages"></div>
         <div class="chat3-compose" id="reply-bar" style="display:none">
@@ -44,7 +53,7 @@ CSPages['chat'] = async function (el) {
           <button class="btn ghost tiny" id="reply-cancel">${icon('x', 11)}</button>
         </div>
         <div class="chat-input-row">
-          <input class="input" id="chat-input" placeholder="Say something nice…" maxlength="300">
+          <input class="input" id="chat-input" placeholder="Say something nice… (@ to mention)" maxlength="300">
           <button class="btn primary" id="chat-send">${icon('send', 14)}</button>
         </div>
       </section>
@@ -60,10 +69,18 @@ CSPages['chat'] = async function (el) {
   let cloudMode = false;
   let cloudPid = null;
   let currentSpace = 'global';
-  let currentTitle = 'Global';
   let replyTo = null;
   let spaces = [];
+  let unsub = null;
   let poll = null;
+  let lastTs = null;           // newest message ts we've seen (incremental fetch)
+  let profilesCache = {};      // profile id -> profile row (for names/badges)
+  let localSeq = 0;
+
+  function isOwner() {
+    const me = window.EIdentity ? EIdentity.me() : D.getProfileByUser(session.id);
+    return !!(me && me.role === 'owner');
+  }
 
   if (window.Cloud) {
     cloudMode = await Cloud.active();
@@ -71,77 +88,242 @@ CSPages['chat'] = async function (el) {
   }
   const isAdminViewer = window.EIdentity ? EIdentity.isAdmin() : !!(meProfile && meProfile.is_admin);
 
-  // ---------- rendering ----------
-  function msgRow(m, opts) {
-    opts = opts || {};
-    const senderName = opts.nameOf ? opts.nameOf(m) : 'User';
-    const mine = opts.mineFn ? opts.mineFn(m) : false;
-    const roleBadge = opts.roleOf ? opts.roleOf(m) : '';
-    const body = m.deleted ? '<i class="muted">message deleted</i>' : chatEsc(m.text || m.body || '');
-    const edited = m.edited_at && !m.deleted ? '<span class="tiny muted">(edited)</span>' : '';
-    const actions = [];
-    if (!m.deleted) {
-      actions.push(`<button class="msg-act" data-reply="${m.id}" title="Reply">${chatEsc('reply') === '' ? '' : icon('send', 11)}</button>`);
-      if (mine) {
-        actions.push(`<button class="msg-act" data-edit="${m.id}" title="Edit">${icon('sliders', 11)}</button>`);
-      }
-      if (mine || isAdminViewer) {
-        actions.push(`<button class="msg-act" data-del="${m.id}" title="Delete">${icon('x', 11)}</button>`);
-      }
-    }
-    return `<div class="chat-msg ${mine ? 'mine' : ''}" data-msg="${m.id}">
-      <div class="msg-meta"><span class="id-name id-clickable" data-user="${chatEsc(opts.userOf ? opts.userOf(m) : senderName)}" title="Open profile">${chatEsc(senderName)}</span>${roleBadge} · ${D.fmtAgo(m.ts || m.created_at)} ${edited}</div>
-      <div class="msg-body">${body}</div>
-      <div class="msg-actions">${actions.join('')}</div>
-    </div>`;
+  // ---------- profile cache (names + badges + avatars) ----------
+  async function refreshProfiles() {
+    if (!cloudMode) return;
+    try {
+      const sb = await getSupabase();
+      const { data } = await sb.from('profiles').select('id, username, display_name, display_mode, role, hide_admin_badge, avatar, activity, presence');
+      const map = {};
+      (data || []).forEach(p => { map[p.id] = p; });
+      profilesCache = map;
+    } catch (e) {}
+  }
+  await refreshProfiles();
+
+  function avatarHtml(p, size) {
+    const s = size || 30;
+    if (p && p.avatar) return '<img class="chat-av" src="' + p.avatar + '" width="' + s + '" height="' + s + '" alt="">';
+    const name = (p && p.username) || '?';
+    return '<span class="chat-av av-fallback gold" style="width:' + s + 'px;height:' + s + 'px">' + chatEsc(name[0].toUpperCase()) + '</span>';
   }
 
-  function profilePopup(username) {
-    // opens over the chat: user info + friend / follow / DM actions
-    const ov = document.createElement('div');
-    ov.className = 'cmd-palette-overlay';
-    const card = document.createElement('div');
-    card.className = 'card profile-pop';
-    card.innerHTML = '<div class="loading-skeleton"></div>';
-    ov.appendChild(card);
-    document.body.appendChild(ov);
-    ov.addEventListener('click', (e) => { if (e.target === ov) ov.remove(); });
+  // ---------- stable keyed rendering ----------
+  const msgNodes = new Map(); // id -> element
+  let msgOrder = [];
 
-    (async () => {
-      let info = null;
-      if (cloudMode) info = await Cloud.profileCard(username);
-      const p = info || { username, display_name: '', role: 'member', coins: 0, level: 1, xp: 0 };
-      const isMe = username && meProfile && username.toLowerCase() === (meProfile.username || '').toLowerCase();
-      const shown = window.EIdentity ? EIdentity.name(p) : p.username;
-      const role = window.EIdentity ? EIdentity.roleIcon(p, 14) : '';
-      card.innerHTML = `
-        <div class="row mb8"><div class="av-fallback gold avatar-sm" style="width:38px;height:38px">${chatEsc((username || '?')[0].toUpperCase())}</div>
-          <div><b>${chatEsc(shown)}</b>${role}<div class="tiny muted">@${chatEsc(username)}</div></div></div>
-        <div class="grid2 mb8 tiny">
-          <div>Level ${p.level || 1}</div><div style="color:var(--gold)">${(p.coins || 0).toLocaleString()} coins</div>
-          <div>${p.followers || 0} followers</div><div>joined ${p.created_at ? new Date(p.created_at).toLocaleDateString() : '—'}</div>
-        </div>
-        <div class="row" style="gap:6px;flex-wrap:wrap">
-          ${isMe ? '' : `<button class="btn primary sm" id="pop-dm">${icon('chat', 13)} Message</button>`}
-          ${isMe ? '' : `<button class="btn ghost sm" id="pop-friend">${icon('users', 13)} Friend</button>`}
-          ${isMe ? '' : `<button class="btn ghost sm" id="pop-follow">${icon('star', 13)} Follow</button>`}
-        </div>`;
-      card.querySelector('#pop-dm')?.addEventListener('click', async () => {
-        const res = await Cloud.chatCreateDm(username);
-        if (res.error) { toastError(res.error); return; }
-        ov.remove();
-        await loadSpaces();
-        selectSpace(res.space_id);
-      });
-      card.querySelector('#pop-friend')?.addEventListener('click', async () => {
-        const res = await Cloud.friendRequest(username);
-        toast(res.ok ? 'Friend request sent' : (res.error || 'Failed'));
-      });
-      card.querySelector('#pop-follow')?.addEventListener('click', async () => {
-        const res = await Cloud.follow(username);
-        toast(res.ok ? 'Now following' : (res.error || 'Failed'));
-      });
-    })();
+  function nameOf(sender) {
+    const idp = window.EIdentity;
+    const p = typeof sender === 'string' ? profilesCache[sender] : sender;
+    return { name: idp ? idp.name(p || {}) : (p && p.username) || 'User', role: idp ? idp.roleIcon(p || {}, 12) : '', profile: p };
+  }
+
+  function buildMsgNode(m, mine) {
+    const nm = nameOf(m.user_id || m.sender);
+    const body = renderMentions(chatEsc(m.text || m.body || ''));
+    const edited = m.edited_at ? '<span class="tiny muted">(edited)</span>' : '';
+    const acts = [];
+    if (mine) acts.push(`<button class="msg-act" data-edit="${m.id}" title="Edit">${icon('sliders', 11)}</button>`);
+    if (mine || isAdminViewer) acts.push(`<button class="msg-act" data-del="${m.id}" title="Delete">${icon('x', 11)}</button>`);
+    const rep = m.reply_body ? `<div class="msg-reply-line">${icon('send', 10)} <b>${chatEsc(m.reply_name || '')}</b>: ${chatEsc(m.reply_body.slice(0, 60))}</div>` : '';
+    const div = document.createElement('div');
+    div.className = 'chat-msg' + (mine ? ' mine' : '');
+    div.dataset.msg = m.id;
+    div.innerHTML = `${avatarHtml(nm.profile, 30)}
+      <div class="msg-main">
+        <div class="msg-meta"><span class="id-name id-clickable" data-user="${chatEsc(nm.profile ? nm.profile.username : '?')}" title="Open profile">${chatEsc(nm.name)}</span>${nm.role} · <span class="msg-time">${D.fmtAgo(m.ts || m.created_at)}</span> ${edited}</div>
+        <div class="msg-body">${rep}${body}</div>
+      </div>
+      <div class="msg-actions">${acts.join('')}</div>`;
+    return div;
+  }
+
+  function appendMsg(m, mine, scroll) {
+    if (msgNodes.has(m.id)) return; // dedupe: keeps existing nodes stable
+    const node = buildMsgNode(m, mine);
+    msgNodes.set(m.id, node);
+    msgOrder.push(m.id);
+    const emptyEl = listEl.querySelector('.empty-state');
+    if (emptyEl) emptyEl.remove();
+    listEl.appendChild(node);
+    if (scroll) listEl.scrollTop = listEl.scrollHeight;
+  }
+
+  function removeMsg(id) {
+    const node = msgNodes.get(id);
+    if (node) { node.remove(); msgNodes.delete(id); }
+    msgOrder = msgOrder.filter(x => x !== id);
+    if (!msgOrder.length) listEl.innerHTML = '<div class="empty-state">No messages yet. Be the first to say something.</div>';
+  }
+
+  function resetList() {
+    listEl.innerHTML = '';
+    msgNodes.clear();
+    msgOrder = [];
+  }
+
+  function updateTimes() {
+    for (const id of msgOrder) {
+      const node = msgNodes.get(id);
+      const t = node && node.querySelector('.msg-time');
+      const m = msgIndex[id];
+      if (t && m) t.textContent = D.fmtAgo(m.ts || m.created_at);
+    }
+  }
+
+  let msgIndex = {};
+
+  // ---------- global chat ----------
+  function drawGlobal(reset) {
+    const msgs = cloudMode ? Cloud.cachedMessages() : D.getMessages();
+    if (reset) resetList();
+    const seen = new Set();
+    let added = 0;
+    for (const m of msgs) {
+      if (m.deleted) { removeMsg(m.id); continue; }
+      seen.add(m.id);
+      msgIndex[m.id] = m;
+      if (!msgNodes.has(m.id)) {
+        appendMsg(m, cloudMode ? (m.user_id === cloudPid) : (m.user_id === session.id), false);
+        added++;
+      }
+    }
+    // prune nodes whose rows vanished (hard deletes)
+    for (const id of [...msgOrder]) if (!seen.has(id)) removeMsg(id);
+    lastTs = msgs.length ? msgs[msgs.length - 1].ts || msgs[msgs.length - 1].created_at : lastTs;
+    if (added) listEl.scrollTop = listEl.scrollHeight;
+    if (!msgOrder.length) listEl.innerHTML = '<div class="empty-state">No messages yet. Be the first to say something.</div>';
+  }
+
+  // ---------- spaces (servers/channels/dms/groups) ----------
+  async function loadSpaces() {
+    if (!cloudMode) return;
+    spaces = await Cloud.chatMySpaces();
+    const dmList = el.querySelector('#dm-list');
+    const gList = el.querySelector('#group-list');
+    const sList = el.querySelector('#server-list');
+    const dms = spaces.filter(s => s.kind === 'dm');
+    const groups = spaces.filter(s => s.kind === 'group');
+    const servers = spaces.filter(s => s.kind === 'server');
+    el.querySelector('#server-section').style.display = servers.length ? '' : 'none';
+    dmList.innerHTML = dms.map(s => {
+      const other = (s.members || []).find(m2 => m2.username !== meProfile.username) || { username: 'unknown' };
+      return `<button class="chat3-space" data-space="${s.id}">${icon('user', 14)}<span>${chatEsc(other.username)}</span></button>`;
+    }).join('');
+    gList.innerHTML = groups.map(s =>
+      `<button class="chat3-space" data-space="${s.id}">${icon('users', 14)}<span>${chatEsc(s.title || 'Group')}</span><span class="tiny muted">(${(s.members || []).length})</span></button>`
+    ).join('');
+    sList.innerHTML = servers.map(s =>
+      `<button class="chat3-space" data-space="${s.id}">${icon('shield', 14)}<span>${chatEsc(s.title || 'Server')}</span></button>` +
+      (s.children ? '' : '')
+    ).join('');
+    // channels under each server, indented
+    const channels = spaces.filter(s => s.kind === 'channel');
+    const serverBlocks = servers.map(srv => {
+      const chans = channels.filter(c => c.parent_id === srv.id);
+      return `<button class="chat3-space" data-space="${srv.id}">${icon('shield', 14)}<span>${chatEsc(srv.title || 'Server')}</span></button>` +
+        chans.map(c => `<button class="chat3-space chat3-channel" data-space="${c.id}">${icon('chat', 12)}<span>${chatEsc(c.title || 'channel')}</span></button>`).join('');
+    }).join('');
+    sList.innerHTML = serverBlocks;
+    el.querySelectorAll('.chat3-space[data-space]').forEach(b => {
+      b.addEventListener('click', () => selectSpace(b.dataset.space));
+    });
+  }
+
+  async function selectSpace(id) {
+    currentSpace = id;
+    replyTo = null;
+    el.querySelector('#reply-bar').style.display = 'none';
+    el.querySelectorAll('.chat3-space').forEach(b => b.classList.toggle('active', b.dataset.space === id));
+    if (unsub) { unsub(); unsub = null; }
+    const input = el.querySelector('#chat-input');
+    if (id === 'global') {
+      el.querySelector('#chat3-title').textContent = 'Global';
+      el.querySelector('#chat3-sub').textContent = 'everyone';
+      el.querySelector('#chat3-members').style.display = 'none';
+      el.querySelector('#chat3-head-extra').innerHTML = '';
+      resetList();
+      if (cloudMode) await Cloud.fetchMessages();
+      drawGlobal(true);
+      input.placeholder = 'Say something nice… (@ to mention)';
+      if (cloudMode) {
+        unsub = await Cloud.subscribeGlobal(async () => {
+          await Cloud.fetchMessages();
+          drawGlobal(false);
+        });
+        startPolling(async () => { await Cloud.fetchMessages(); drawGlobal(false); });
+      }
+      return;
+    }
+    const sp = spaces.find(s => s.id === id);
+    if (!sp) return;
+    const other = (sp.members || []).find(m2 => m2.username !== meProfile.username);
+    const title = sp.kind === 'dm' ? (other ? other.username : 'DM') : (sp.title || (sp.kind === 'channel' ? 'channel' : 'Group'));
+    el.querySelector('#chat3-title').textContent = title;
+    el.querySelector('#chat3-sub').textContent = sp.kind === 'dm' ? 'direct message' : sp.kind === 'channel' ? 'server channel' : sp.kind === 'server' ? 'server' : `${(sp.members || []).length}/10 members`;
+    input.placeholder = 'Message ' + (sp.kind === 'dm' ? '@' + title : '#' + title);
+    const headExtra = el.querySelector('#chat3-head-extra');
+    headExtra.innerHTML = (isOwner() && (sp.kind === 'server' || sp.kind === 'channel'))
+      ? `<button class="btn ghost tiny" id="add-channel">${icon('plus', 11)} channel</button><button class="btn ghost tiny" id="invite-server">${icon('users', 11)} invite</button>` : '';
+    headExtra.querySelector('#add-channel')?.addEventListener('click', () => channelWizard(sp.kind === 'channel' ? sp.parent_id : sp.id));
+    headExtra.querySelector('#invite-server')?.addEventListener('click', () => inviteWizard(sp.kind === 'channel' ? sp.parent_id : sp.id));
+    const memSpace = sp.kind === 'channel' ? spaces.find(s2 => s2.id === sp.parent_id) : sp;
+    if (memSpace && memSpace.members && sp.kind !== 'dm') {
+      const memEl = el.querySelector('#chat3-members');
+      memEl.style.display = '';
+      el.querySelector('#member-list').innerHTML = (memSpace.members || []).map(m2 => {
+        const mini = { username: m2.username, display_name: m2.display_name, role: m2.role, hide_admin_badge: m2.hide_admin_badge, avatar: (profilesCache[cloudPid] || {}).avatar };
+        return `<div class="chat3-member">${avatarHtml({ username: m2.username }, 22)}<span class="id-name id-clickable" data-user="${chatEsc(m2.username)}">${chatEsc(window.EIdentity ? EIdentity.name(mini) : m2.username)}</span>${window.EIdentity ? EIdentity.roleIcon(mini, 11) : ''}</div>`;
+      }).join('');
+    } else {
+      el.querySelector('#chat3-members').style.display = 'none';
+    }
+    await drawSpace();
+    if (cloudMode) {
+      unsub = await Cloud.subscribeSpace(id, () => incrementalSpace());
+      startPolling(() => incrementalSpace());
+    }
+  }
+
+  async function incrementalSpace() {
+    if (currentSpace === 'global' || currentSpace === null) return;
+    const fresh = await Cloud.chatFetchMsgsAfter(currentSpace, lastTs);
+    let added = 0;
+    for (const m of fresh) {
+      msgIndex[m.id] = m;
+      if (!msgNodes.has(m.id) && !m.deleted) { appendMsg(m, m.sender === cloudPid, true); added++; }
+      else if (m.deleted) removeMsg(m.id);
+    }
+    if (fresh.length) lastTs = fresh[fresh.length - 1].created_at;
+  }
+
+  async function drawSpace() {
+    if (currentSpace === 'global') { drawGlobal(true); return; }
+    const sp = spaces.find(s => s.id === currentSpace);
+    if (!sp) return;
+    const msgs = cloudMode ? await Cloud.chatFetchMsgs(currentSpace) : [];
+    resetList();
+    for (const m of msgs) {
+      msgIndex[m.id] = m;
+      if (!m.deleted) appendMsg(m, m.sender === cloudPid, false);
+    }
+    lastTs = msgs.length ? msgs[msgs.length - 1].created_at : null;
+    if (!msgOrder.length) listEl.innerHTML = '<div class="empty-state">No messages yet. Say hi.</div>';
+    listEl.scrollTop = listEl.scrollHeight;
+  }
+
+  // ---------- polling fallback (reconnection safety net) ----------
+  function startPolling(fn) {
+    if (poll) clearInterval(poll);
+    poll = setInterval(() => {
+      if (!document.contains(listEl)) { clearInterval(poll); poll = null; return; }
+      fn().catch(() => {});
+    }, 4000);
+  }
+
+  // ---------- profile popup (global) ----------
+  function profilePopup(username, prefill) {
+    if (window.openProfilePopup) { window.openProfilePopup(username, { prefill }); return; }
   }
   listEl.addEventListener('click', (e) => {
     const nameEl = e.target.closest('.id-clickable');
@@ -154,158 +336,43 @@ CSPages['chat'] = async function (el) {
     if (del) { deleteMsg(del.dataset.del); return; }
   });
 
-  // ---------- global chat ----------
-  function drawGlobal() {
-    const msgs = cloudMode ? Cloud.cachedMessages() : D.getMessages();
-    const profs = {};
-    D.getTable('profiles').forEach(p => { profs[p.id] = p; });
-    listEl.innerHTML = msgs.filter(m => !m.deleted || true).map(m => {
-      const sender = cloudMode ? (profs[m.user_id] || { username: m.sender }) : (profs[m.user_id] || { username: 'User' });
-      const mine = cloudMode ? (m.user_id === cloudPid) : (m.user_id === session.id);
-      const idp = window.EIdentity;
-      const nameTxt = idp ? idp.name(sender) : sender.username;
-      const roleBadge = idp ? idp.roleIcon(sender, 12) : '';
-      const edited = m.edited_at && !m.deleted ? '<span class="tiny muted">(edited)</span>' : '';
-      const body = m.deleted ? '<i class="muted">message deleted</i>' : chatEsc(m.text || '');
-      const acts = [];
-      if (!m.deleted) {
-        if (mine) acts.push(`<button class="msg-act" data-gedit="${m.id}">${icon('sliders', 11)}</button>`);
-        if (mine || isAdminViewer) acts.push(`<button class="msg-act" data-gdel="${m.id}">${icon('x', 11)}</button>`);
-      }
-      return `<div class="chat-msg ${mine ? 'mine' : ''}" data-msg="${m.id}">
-        <div class="msg-meta"><span class="id-name id-clickable" data-user="${chatEsc(sender.username)}" title="Open profile">${chatEsc(nameTxt)}</span>${roleBadge} · ${D.fmtAgo(m.ts)} ${edited}</div>
-        <div class="msg-body">${body}</div>
-        <div class="msg-actions">${acts.join('')}</div>
-      </div>`;
-    }).join('') || '<div class="empty-state">No messages yet. Be the first to say something.</div>';
-    listEl.scrollTop = listEl.scrollHeight;
-    wireRowActions();
-  }
-
-  function wireRowActions() {
-    listEl.querySelectorAll('[data-gedit]').forEach(b => b.addEventListener('click', () => startEdit(b.dataset.gedit, true)));
-    listEl.querySelectorAll('[data-gdel]').forEach(b => b.addEventListener('click', () => deleteMsg(b.dataset.gdel, true)));
-  }
-
-  // ---------- spaces (groups/dms) ----------
-  async function loadSpaces() {
-    if (!cloudMode) return;
-    spaces = await Cloud.chatMySpaces();
-    const dmList = el.querySelector('#dm-list');
-    const gList = el.querySelector('#group-list');
-    const idp = window.EIdentity;
-    const dms = spaces.filter(s => s.kind === 'dm');
-    const groups = spaces.filter(s => s.kind === 'group');
-    dmList.innerHTML = dms.map(s => {
-      const other = (s.members || []).find(m2 => m2.username !== meProfile.username) || { username: 'unknown' };
-      return `<button class="chat3-space" data-space="${s.id}">${icon('user', 14)}<span>${chatEsc(other.username)}</span></button>`;
-    }).join('');
-    gList.innerHTML = groups.map(s =>
-      `<button class="chat3-space" data-space="${s.id}">${icon('users', 14)}<span>${chatEsc(s.title || 'Group')}</span><span class="tiny muted">(${(s.members || []).length})</span></button>`
-    ).join('');
-    dmList.querySelectorAll('.chat3-space').forEach(b => b.addEventListener('click', () => selectSpace(b.dataset.space)));
-    gList.querySelectorAll('.chat3-space').forEach(b => b.addEventListener('click', () => selectSpace(b.dataset.space)));
-  }
-
-  async function selectSpace(id) {
-    currentSpace = id;
-    replyTo = null;
-    el.querySelector('#reply-bar').style.display = 'none';
-    el.querySelectorAll('.chat3-space').forEach(b => b.classList.toggle('active', b.dataset.space === id));
-    if (id === 'global') {
-      currentTitle = 'Global';
-      el.querySelector('#chat3-title').textContent = 'Global';
-      el.querySelector('#chat3-sub').textContent = 'everyone';
-      el.querySelector('#chat3-members').style.display = 'none';
-      drawGlobal();
-      return;
-    }
-    const sp = spaces.find(s => s.id === id);
-    if (!sp) return;
-    const other = (sp.members || []).find(m2 => m2.username !== meProfile.username);
-    currentTitle = sp.kind === 'dm' ? (other ? other.username : 'DM') : (sp.title || 'Group');
-    el.querySelector('#chat3-title').textContent = currentTitle;
-    el.querySelector('#chat3-sub').textContent = sp.kind === 'dm' ? 'direct message' : `${(sp.members || []).length}/10 members`;
-    if (sp.kind === 'group') {
-      const memEl = el.querySelector('#chat3-members');
-      memEl.style.display = '';
-      const idp = window.EIdentity;
-      el.querySelector('#member-list').innerHTML = (sp.members || []).map(m2 => {
-        const mini = { username: m2.username, display_name: m2.display_name, role: m2.role, hide_admin_badge: m2.hide_admin_badge };
-        return `<div class="chat3-member"><span class="id-name id-clickable" data-user="${chatEsc(m2.username)}">${chatEsc(idp ? idp.name(mini) : m2.username)}</span>${idp ? idp.roleIcon(mini, 11) : ''}</div>`;
-      }).join('');
-    } else {
-      el.querySelector('#chat3-members').style.display = 'none';
-    }
-    await drawSpace();
-  }
-
-  async function drawSpace() {
-    if (currentSpace === 'global') { drawGlobal(); return; }
-    const sp = spaces.find(s => s.id === currentSpace);
-    if (!sp) return;
-    const msgs = cloudMode ? await Cloud.chatFetchMsgs(currentSpace) : [];
-    const byId = {};
-    (sp.members || []).forEach(m2 => { byId[m2.username] = m2; });
-    // sender uuid -> member info: fetch from msgs' sender ids via profile cache
-    const profs = {};
-    D.getTable('profiles').forEach(p => { profs[p.id] = p; });
-    listEl.innerHTML = msgs.map(m => {
-      const sender = profs[m.sender] || { username: 'unknown', role: 'member' };
-      const mine = m.sender === cloudPid;
-      const idp = window.EIdentity;
-      const nameTxt = idp ? idp.name(sender) : sender.username;
-      const roleBadge = idp ? idp.roleIcon(sender, 12) : '';
-      const edited = m.edited_at && !m.deleted ? '<span class="tiny muted">(edited)</span>' : '';
-      const body = m.deleted ? '<i class="muted">message deleted</i>' : chatEsc(m.body || '');
-      const rep = m.reply_to ? msgs.find(x => x.id === m.reply_to) : null;
-      const replyLine = rep
-        ? `<div class="msg-reply-line">${icon('send', 10)} replying to <b>${chatEsc((profs[rep.sender] || {}).username || 'message')}</b>: ${chatEsc((rep.body || '').slice(0, 60))}</div>`
-        : '';
-      const acts = [];
-      if (!m.deleted) {
-        acts.push(`<button class="msg-act" data-reply="${m.id}">${icon('send', 11)}</button>`);
-        if (mine) acts.push(`<button class="msg-act" data-edit="${m.id}">${icon('sliders', 11)}</button>`);
-        if (mine || isAdminViewer) acts.push(`<button class="msg-act" data-del="${m.id}">${icon('x', 11)}</button>`);
-      }
-      return `<div class="chat-msg ${mine ? 'mine' : ''}" data-msg="${m.id}">
-        ${replyLine}
-        <div class="msg-meta"><span class="id-name id-clickable" data-user="${chatEsc(sender.username)}" title="Open profile">${chatEsc(nameTxt)}</span>${roleBadge} · ${D.fmtAgo(m.created_at)} ${edited}</div>
-        <div class="msg-body">${body}</div>
-        <div class="msg-actions">${acts.join('')}</div>
-      </div>`;
-    }).join('') || '<div class="empty-state">No messages yet. Say hi.</div>';
-    listEl.scrollTop = listEl.scrollHeight;
-  }
-
   // ---------- reply / edit / delete ----------
-  let editing = null;
   function setReply(id) {
     replyTo = id;
     const bar = el.querySelector('#reply-bar');
     bar.style.display = 'flex';
-    el.querySelector('#reply-label').innerHTML = icon('send', 11) + ' Replying to a message';
+    const m = msgIndex[id];
+    const nm = m ? nameOf(m.user_id || m.sender).name : 'message';
+    el.querySelector('#reply-label').innerHTML = icon('send', 11) + ' Replying to <b>' + chatEsc(nm) + '</b>';
     inputEl.focus();
   }
   el.querySelector('#reply-cancel').addEventListener('click', () => {
-    replyTo = null; editing = null;
+    replyTo = null;
     el.querySelector('#reply-bar').style.display = 'none';
     inputEl.value = '';
   });
-  async function startEdit(id, isGlobal) {
+  async function startEdit(id) {
     const row = listEl.querySelector(`[data-msg="${id}"] .msg-body`);
     if (!row) return;
     const old = row.textContent;
     row.innerHTML = `<input class="input" style="padding:4px 8px" value="${chatEsc(old)}" maxlength="300">`;
     const inp = row.querySelector('input');
     inp.focus();
-    const finish = async (save) => {
+    let done = false;
+    const finish = async (doSave) => {
+      if (done) return;
+      done = true;
       const val = inp.value.trim();
-      if (save && val && val !== old) {
-        const res = isGlobal ? await Cloud.chatEditGlobal(id, val) : await Cloud.chatEdit(id, val);
+      if (doSave && val && val !== old) {
+        const res = currentSpace === 'global' ? await Cloud.chatEditGlobal(id, val) : await Cloud.chatEdit(id, val);
         if (res.error) toastError(res.error);
+        else { msgIndex[id].body = val; msgIndex[id].edited_at = new Date().toISOString(); }
       }
-      if (currentSpace === 'global') drawGlobal(); else drawSpace();
+      const m = msgIndex[id];
+      if (m) {
+        const node = msgNodes.get(id);
+        if (node) { const fresh = buildMsgNode(m, m.user_id === cloudPid || m.sender === cloudPid); node.replaceWith(fresh); msgNodes.set(id, fresh); }
+      }
     };
     inp.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') finish(true);
@@ -313,47 +380,109 @@ CSPages['chat'] = async function (el) {
     });
     inp.addEventListener('blur', () => finish(false));
   }
-  async function deleteMsg(id, isGlobal) {
+  async function deleteMsg(id) {
     if (!(await confirmDialog('Delete this message? This is logged.'))) return;
-    const res = isGlobal ? await Cloud.chatDeleteGlobal(id) : await Cloud.chatDelete(id);
-    if (res.error) toastError(res.error);
-    if (currentSpace === 'global') drawGlobal(); else drawSpace();
+    const isGlobal = currentSpace === 'global';
+    const res = cloudMode ? await Cloud.chatDeleteHard(id, isGlobal) : { ok: true };
+    if (res.error) { toastError(res.error); return; }
+    if (!cloudMode && !isGlobal) await Cloud.chatDelete(id);
+    removeMsg(id); // vanish everywhere — no placeholder
+    if (!cloudMode && isGlobal) {
+      const rows = D.getTable('messages').filter(m => m.id !== id);
+      D.save('messages', rows);
+    }
   }
 
-  // ---------- sending ----------
+  // ---------- sending (optimistic) ----------
+  function bumpCounter(key) {
+    try {
+      const c = JSON.parse(localStorage.getItem('v5.counters') || '{}');
+      c[key] = (c[key] || 0) + 1;
+      localStorage.setItem('v5.counters', JSON.stringify(c));
+    } catch (e) {}
+  }
+
   function send() {
     const text = inputEl.value.trim();
     if (!text) return;
-    if (Date.now() - lastSent < 2500) { toastError('Slow down! Wait a few seconds between messages.'); return; }
+    if (Date.now() - lastSent < 1500) { toastError('Slow down! Wait a few seconds between messages.'); return; }
     lastSent = Date.now();
     if (currentSpace === 'global') {
-      D.insertMessage({ id: D.uidPrefixed('m'), user_id: session.id, text: clean(text), ts: D.nowISO() });
+      // optimistic: show own message instantly
+      if (!cloudMode) {
+        D.insertMessage({ id: D.uidPrefixed('m'), user_id: session.id, text: clean(text), ts: D.nowISO() });
+        inputEl.value = '';
+        const m = D.getMessages().slice(-1)[0];
+        appendMsg(m, true, true);
+        bumpCounter('msgsSent');
+        return;
+      }
+      const tempId = 'tmp-' + (++localSeq);
+      const optimistic = { id: tempId, user_id: cloudPid, text: clean(text), ts: D.nowISO() };
+      appendMsg(optimistic, true, true);
       inputEl.value = '';
-      drawGlobal();
+      bumpCounter('msgsSent');
+      (async () => {
+        const res = await Cloud.sendGlobal(clean(text));
+        if (res.error) { toastError(res.error); removeMsg(tempId); inputEl.value = text; return; }
+        // swap the optimistic node for the real row
+        removeMsg(tempId);
+        if (res.row) { msgIndex[res.row.id] = res.row; appendMsg(res.row, true, true); lastTs = res.row.ts || lastTs; }
+      })();
       return;
     }
     inputEl.value = '';
+    bumpCounter('msgsSent');
     (async () => {
       const res = await Cloud.chatSend(currentSpace, clean(text), replyTo);
       if (res.error) { toastError(res.error); return; }
       replyTo = null;
       el.querySelector('#reply-bar').style.display = 'none';
-      await drawSpace();
-      await loadSpaces();
+      if (res.row) { msgIndex[res.row.id] = res.row; appendMsg(res.row, true, true); if (res.row.created_at) lastTs = res.row.created_at; }
+      else await incrementalSpace();
     })();
   }
   el.querySelector('#chat-send').addEventListener('click', send);
   inputEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') send(); });
 
-  // ---------- new group / new dm ----------
+  // ---------- wizards ----------
   el.querySelector('#new-group').addEventListener('click', () => groupWizard());
   el.querySelector('#new-dm').addEventListener('click', () => dmWizard());
+  const ns = el.querySelector('#new-server');
+  if (ns) ns.addEventListener('click', async () => {
+    const name = prompt('Server name:');
+    if (!name) return;
+    const res = await Cloud.chatCreateServer(name.trim());
+    if (res.error) { toastError(res.error); return; }
+    await loadSpaces();
+    selectSpace(res.space_id);
+    toastSuccess('Server created');
+  });
 
   function friendUsernames() {
     const names = D.getFriends(session.id)
       .map(fid => (D.getProfileByUser(fid) || {}).username)
       .filter(Boolean);
     return names;
+  }
+
+  function channelWizard(serverId) {
+    const name = prompt('Channel name:');
+    if (!name) return;
+    Cloud.chatCreateChannel(serverId, name.trim()).then(async res => {
+      if (res.error) { toastError(res.error); return; }
+      await loadSpaces();
+      selectSpace(res.space_id);
+    });
+  }
+
+  function inviteWizard(serverId) {
+    const uname = prompt('Invite username:');
+    if (!uname) return;
+    Cloud.chatInviteServer(serverId, uname.trim()).then(res => {
+      if (res.error) { toastError(res.error); return; }
+      toastSuccess('Invited ' + uname);
+    });
   }
 
   function groupWizard() {
@@ -402,14 +531,9 @@ CSPages['chat'] = async function (el) {
       closeModal();
       await loadSpaces();
       selectSpace(res.space_id);
+      bumpCounter('dmsOpened');
     });
   }
-
-  // name-click popup inside member list too
-  el.addEventListener('click', (e) => {
-    const nameEl = e.target.closest('.chat3-member .id-clickable');
-    if (nameEl) profilePopup(nameEl.dataset.user);
-  });
 
   // live online users in the rail
   if (window.V4) {
@@ -423,27 +547,30 @@ CSPages['chat'] = async function (el) {
         (users.length === 0 ? '<div class="tiny muted" style="padding:.2rem 0">Nobody online</div>' :
         users.slice(0, 30).map(u => '<div class="row" style="gap:6px;padding:.15rem 0" title="' + (u.presence || 'online') + '">' +
           '<span style="width:7px;height:7px;border-radius:50%;flex-shrink:0;background:' + (dot[u.presence] || '#6b7280') + '"></span>' +
-          '<span class="tiny"><b>' + adminEsc(u.username) + '</b>' + (u.activity ? ' · ' + adminEsc(u.activity) : '') + '</span></div>').join(''));
+          '<span class="tiny"><b>' + chatEsc(u.username) + '</b>' + (u.activity ? ' · ' + chatEsc(u.activity) : '') + '</span></div>').join(''));
     };
     drawOnline();
-    setInterval(drawOnline, 45000);
+    setInterval(() => { if (document.contains(listEl)) drawOnline(); }, 30000);
   }
 
-  // ---------- boot + polling ----------
-  drawGlobal();
+  // ---------- boot ----------
+  drawGlobal(true);
   if (cloudMode) {
     await loadSpaces();
-    const refresh = async () => {
-      if (!document.contains(listEl)) { clearInterval(poll); return; }
-      if (currentSpace === 'global') { await Cloud.fetchMessages(); drawGlobal(); }
-      else { spaces = await Cloud.chatMySpaces(); await drawSpace(); }
-    };
-    poll = setInterval(refresh, 3000);
-    const obs = new MutationObserver(() => { if (!document.contains(listEl)) { clearInterval(poll); obs.disconnect(); } });
-    obs.observe(document.body, { childList: true, subtree: false });
+    // external open requests (profile popup "message" flow, chat purchases)
+    window.addEventListener('chat:open-space', (e) => {
+      if (e.detail && e.detail.spaceId) selectSpace(e.detail.spaceId);
+    });
+    unsub = await Cloud.subscribeGlobal(async () => {
+      await Cloud.fetchMessages();
+      drawGlobal(false);
+    });
+    startPolling(async () => {
+      if (currentSpace === 'global') { await Cloud.fetchMessages(); drawGlobal(false); }
+      else { await incrementalSpace(); }
+    });
   } else {
-    var poll2 = setInterval(drawGlobal, 3000);
-    const obs = new MutationObserver(() => { if (!document.contains(listEl)) { clearInterval(poll2); obs.disconnect(); } });
-    obs.observe(document.body, { childList: true, subtree: false });
+    startPolling(() => { drawGlobal(false); });
   }
+  const timeTicker = setInterval(() => { if (document.contains(listEl)) updateTimes(); else clearInterval(timeTicker); }, 30000);
 };

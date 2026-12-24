@@ -108,6 +108,19 @@ window.Cloud = {
       });
     }
 
+    // achievements: pull the full catalog (495+ incl. hidden) and merge
+    const { data: achs } = await sb.from('achievements').select('*');
+    if (achs && achs.length) {
+      const existing = new Set(D.getTable('achievements').map(a => a.id));
+      for (const a of achs) {
+        if (!existing.has(a.id)) D.insertRow('achievements', {
+          id: a.id, name: a.name, description: a.description || '', rarity: a.rarity || 'common',
+          coin_reward: a.coins || 0, xp_reward: a.xp || 0, category: a.category || 'gaming',
+          hidden: !!a.hidden, item_reward: a.item_reward || null,
+        });
+      }
+    }
+
     // shop items: pull the server catalog (themes, cosmetics, etc.) and merge
     const { data: shop } = await sb.from('shop_items').select('*').eq('available', true);
     for (const it of shop || []) {
@@ -332,7 +345,20 @@ window.Cloud = {
     if (replyTo) ins.reply_to = replyTo;
     const { data, error } = await sb.from('chat_msgs').insert(ins).select().single();
     if (error) return { error: error.message };
-    return { ok: true, msg: data };
+    return { ok: true, msg: data, row: data };
+  },
+
+  // global chat send returning the inserted row (for optimistic rendering).
+  // NOTE: messages.sender is the USERNAME (text), user_id is the profile uuid.
+  async sendGlobal(text) {
+    const sb = await this.sb();
+    const pid = await this.profileId();
+    const u = await this.user();
+    const { data: prof } = await sb.from('profiles').select('username').eq('id', pid).single();
+    const { data, error } = await sb.from('messages').insert({ channel_id: 'global', user_id: pid, sender: prof ? prof.username : (u && (u.user_metadata && u.user_metadata.username)) || 'unknown', text }).select().single();
+    if (error) return { error: error.message };
+    if (this._msgCache) this._msgCache.push(data);
+    return { ok: true, row: data };
   },
   async chatEdit(msgId, body) {
     const sb = await this.sb();
@@ -498,7 +524,7 @@ window.Cloud = {
   async pushScore(gameId, score) { await this.fire(async () => { const sb = await this.sb(); await sb.from('game_scores').insert({ game_id: gameId, score: Math.max(0, Math.min(500, Math.round(score))) }); }); },
   async pushMessage(row) { await this.fire(async () => { const sb = await this.sb(); await sb.from('messages').insert({ channel_id: 'global', sender: row.sender, text: row.text }); this._msgCache = null; }); },
   async pushInventoryRow(row) { await this.fire(async () => { const sb = await this.sb(); await sb.from('inventory').insert({ item_id: row.item_id || null, ach_id: row.ach_id || null }); }); },
-  async pushListing(row) { await this.fire(async () => { const sb = await this.sb(); await sb.from('listings').insert({ title: row.title, description: row.description || '', price: row.price, category: row.category || '', type: row.type || 'fixed' }); }); },
+  async pushListing(row) { await this.fire(async () => { const sb = await this.sb(); await sb.from('listings').insert({ title: row.title, description: row.description || '', price: row.price, category: row.category || '', type: row.type || 'fixed', delivery: row.delivery || 'direct', link_url: row.link_url || '', instructions: row.instructions || '' }); }); },
 
   // ---------- cloud reads ----------
   async fetchMessages() {
@@ -542,3 +568,185 @@ window.Cloud = {
     return { rows: rows || [], profiles: names };
   },
 };
+
+// ============================================================
+// v5 additions: realtime chat, servers, prefs, avatars,
+// moderation (punishments), config, forced chats, admin detail.
+// ============================================================
+Object.assign(window.Cloud, {
+  // ---------- realtime subscriptions (fallback: caller polls) ----------
+  _globalChan: null,
+  _spaceChan: {},
+
+  async subscribeGlobal(onChange) {
+    const sb = await this.sb();
+    if (!sb) return () => {};
+    try {
+      const ch = sb.channel('global-chat')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, () => onChange && onChange())
+        .subscribe();
+      this._globalChan = ch;
+      return () => { try { sb.removeChannel(ch); } catch (e) {} this._globalChan = null; };
+    } catch (e) { return () => {}; }
+  },
+
+  async subscribeSpace(spaceId, onChange) {
+    const sb = await this.sb();
+    if (!sb) return () => {};
+    try {
+      const ch = sb.channel('space-' + spaceId)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_msgs', filter: 'space_id=eq.' + spaceId }, () => onChange && onChange())
+        .subscribe();
+      this._spaceChan[spaceId] = ch;
+      return () => { try { sb.removeChannel(ch); } catch (e) {} delete this._spaceChan[spaceId]; };
+    } catch (e) { return () => {}; }
+  },
+
+  // ---------- fetch only newer messages (efficient polling) ----------
+  async chatFetchMsgsAfter(spaceId, iso) {
+    const sb = await this.sb();
+    let q = sb.from('chat_msgs').select('*').eq('space_id', spaceId).order('created_at', { ascending: true }).limit(200);
+    if (iso) q = q.gt('created_at', iso);
+    const { data, error } = await q;
+    return error ? [] : (data || []);
+  },
+
+  async fetchMessagesAfter(iso) {
+    try {
+      const sb = await this.sb();
+      let q = sb.from('messages').select('*').eq('channel_id', 'global').order('ts', { ascending: true }).limit(200);
+      if (iso) q = q.gt('ts', iso);
+      const { data, error } = await q;
+      return error ? [] : (data || []);
+    } catch (e) { return []; }
+  },
+
+  // hard delete own (or staff) message rows so they vanish everywhere
+  async chatDeleteHard(msgId, isGlobal) {
+    const sb = await this.sb();
+    if (isGlobal) {
+      const { error } = await sb.from('messages').delete().eq('id', msgId);
+      return error ? { error: error.message } : { ok: true };
+    }
+    const { error } = await sb.from('chat_msgs').delete().eq('id', msgId);
+    return error ? { error: error.message } : { ok: true };
+  },
+
+  // ---------- servers / channels ----------
+  async chatCreateServer(title) {
+    const sb = await this.sb();
+    const { data, error } = await sb.rpc('app_owner_create_server', { p_title: title });
+    if (error) return { error: error.message };
+    return { ok: true, space_id: data.space_id };
+  },
+  async chatCreateChannel(serverId, name) {
+    const sb = await this.sb();
+    const { data, error } = await sb.rpc('app_owner_create_channel', { p_server_id: serverId, p_name: name });
+    if (error) return { error: error.message };
+    return { ok: true, space_id: data.space_id };
+  },
+  async chatInviteServer(serverId, username) {
+    const sb = await this.sb();
+    const { error } = await sb.rpc('app_owner_invite_server', { p_server_id: serverId, p_username: username });
+    return error ? { error: error.message } : { ok: true };
+  },
+
+  // ---------- chat prefs ----------
+  async setChatPrefs(allowDms, pings) {
+    const sb = await this.sb();
+    const { error } = await sb.rpc('app_set_chat_prefs', { p_allow_dms: allowDms, p_pings: pings });
+    return error ? { error: error.message } : { ok: true };
+  },
+
+  // ---------- avatar ----------
+  async setAvatar(dataUrl) {
+    const sb = await this.sb();
+    const { error } = await sb.rpc('app_set_avatar', { p_data: dataUrl || '' });
+    return error ? { error: error.message } : { ok: true };
+  },
+
+  // ---------- config (owner) ----------
+  async getConfig(key) {
+    const sb = await this.sb();
+    const { data, error } = await sb.rpc('app_get_config', { p_key: key });
+    if (error) return null;
+    return data;
+  },
+  async setConfig(key, value) {
+    const sb = await this.sb();
+    const { error } = await sb.rpc('app_admin_set_config', { p_key: key, p_value: value });
+    return error ? { error: error.message } : { ok: true };
+  },
+
+  // ---------- moderation ----------
+  async punish(username, type, reason, hours) {
+    const sb = await this.sb();
+    const { data, error } = await sb.rpc('app_admin_punish', { p_username: username, p_type: type, p_reason: reason || '', p_hours: hours === undefined ? null : hours });
+    return error ? { error: error.message } : { ok: true, id: data && data.id };
+  },
+  async pardon(punishmentId) {
+    const sb = await this.sb();
+    const { error } = await sb.rpc('app_admin_pardon', { p_punishment_id: punishmentId });
+    return error ? { error: error.message } : { ok: true };
+  },
+  async updatePunishment(id, type, hours, reason) {
+    const sb = await this.sb();
+    const { error } = await sb.rpc('app_admin_update_punishment', { p_id: id, p_type: type, p_hours: hours === undefined ? null : hours, p_reason: reason === undefined ? null : reason });
+    return error ? { error: error.message } : { ok: true };
+  },
+  async listPunishments(username) {
+    const sb = await this.sb();
+    const { data, error } = await sb.rpc('app_admin_list_punishments', { p_username: username === undefined ? null : username });
+    return error ? { error: error.message } : (data || []);
+  },
+  async myPunishments() {
+    const sb = await this.sb();
+    const { data, error } = await sb.rpc('app_my_punishments');
+    return error ? [] : (data || []);
+  },
+  async adminSetPassword(username, password) {
+    const sb = await this.sb();
+    const { error } = await sb.rpc('app_admin_set_password', { p_username: username, p_password: password });
+    return error ? { error: error.message } : { ok: true };
+  },
+
+  // ---------- admin user search / detail ----------
+  async adminSearchUsers(q) {
+    const sb = await this.sb();
+    const { data, error } = await sb.rpc('app_admin_search_users', { p_query: q || '' });
+    return error ? { error: error.message } : { users: data || [] };
+  },
+  async adminUserDetail(username) {
+    const sb = await this.sb();
+    const { data, error } = await sb.rpc('app_admin_user_detail', { p_username: username });
+    return error ? { error: error.message } : data;
+  },
+
+  // ---------- forced owner conversations ----------
+  async forceChat(username, message) {
+    const sb = await this.sb();
+    const { data, error } = await sb.rpc('app_owner_force_chat', { p_username: username, p_message: message || '' });
+    return error ? { error: error.message } : { ok: true, space_id: data.space_id };
+  },
+  async endForceChat(username) {
+    const sb = await this.sb();
+    const { error } = await sb.rpc('app_owner_end_force_chat', { p_username: username });
+    return error ? { error: error.message } : { ok: true };
+  },
+  async checkForcedChat() {
+    const sb = await this.sb();
+    if (!sb) return { active: false };
+    const { data, error } = await sb.rpc('app_check_forced_chat');
+    if (error) return { active: false };
+    return data || { active: false };
+  },
+
+  // ---------- chat-based listing purchase ----------
+  async buyChatListing(listingId) {
+    const sb = await this.sb();
+    const { data, error } = await sb.rpc('app_buy_listing_chat', { p_listing_id: listingId });
+    if (error) return { ok: false, message: error.message };
+    if (data && data.coins !== undefined) this._reconcile(data);
+    return { ok: true, space_id: data.space_id };
+  },
+});

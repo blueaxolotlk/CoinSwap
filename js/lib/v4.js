@@ -33,10 +33,10 @@ window.V4 = (function () {
     if (!user || !window.Cloud) return;
     const showAct = get(LS.activity, false);
     try {
-      const c = await Cloud.rpc ? null : null; // no-op guard
       const client = await sb();
       if (!client) return;
-      await client.rpc('app_heartbeat', { p_seen: visibilityState(), p_activity: showAct ? currentActivity : null });
+      const minutes = window.__takePendingPlaytime ? window.__takePendingPlaytime() : 0;
+      await client.rpc('app_heartbeat', { p_seen: visibilityState(), p_activity: showAct ? currentActivity : null, p_minutes: minutes });
     } catch (e) { /* offline mode: heartbeat skipped */ }
   }
 
@@ -122,22 +122,39 @@ window.V4 = (function () {
   DISGUISES.canvas.favicon = 'https://du11hjcvx0u7e.cloudfront.net/br/canvas/images/favicon.ico';
 
   let customFaviconData = null;
+  // In the SVG build the app runs inside a srcdoc iframe: the browser tab
+  // belongs to the TOP document, so title/favicon must be applied there.
+  function topDoc() {
+    try {
+      if (window.parent && window.parent.document && window.parent !== window) return window.parent.document;
+    } catch (e) { /* cross-origin: fall back to own doc */ }
+    return document;
+  }
   function applyFavicon(href) {
-    let link = document.querySelector('link[rel~="icon"]');
-    if (!link) { link = document.createElement('link'); link.rel = 'icon'; document.head.appendChild(link); }
+    const doc = topDoc();
+    let link = doc.querySelector('link[rel~="icon"]');
+    if (!link) {
+      link = doc.createElementNS('http://www.w3.org/1999/xhtml', 'link');
+      link.rel = 'icon';
+      doc.head.appendChild(link);
+    }
     if (href) { link.href = href; link.style.display = ''; }
     else link.style.display = 'none';
   }
   function applyDisguise(key) {
     const d = DISGUISES[key] || DISGUISES.none;
+    const doc = topDoc();
     if (key === 'none') {
-      document.title = 'Coin Swap';
+      doc.title = 'Coin Swap';
       applyFavicon('data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Ccircle cx=%2732%27 cy=%2732%27 r=%2729%27 fill=%27%23f2b63c%27/%3E%3C/svg%3E');
     } else {
-      document.title = d.title;
+      doc.title = d.title;
       applyFavicon(d.favicon || customFaviconData);
     }
+    if (document.title !== doc.title) document.title = d.title;
     set(LS.disguise, key);
+    // keep every open Settings page in sync (no reload needed)
+    window.dispatchEvent(new CustomEvent('v4:disguise-changed', { detail: { key } }));
   }
   function setCustomDisguise(title, faviconUrl, faviconData) {
     DISGUISES.custom = { title: title || 'Google Docs', favicon: faviconUrl || '', faviconData: faviconData || null };
@@ -152,7 +169,7 @@ window.V4 = (function () {
   let coverManual = false;
   let coverImg = get(LS.cover, null);
   function ensureCoverEl() {
-    if (coverEl) return coverEl;
+    if (coverEl && document.contains(coverEl)) return coverEl;
     coverEl = document.createElement('div');
     coverEl.id = 'v4-cover';
     coverEl.style.cssText = 'position:fixed;inset:0;z-index:999999;display:none;background:#fff;cursor:default';

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="576" viewBox="0 0 1024 576">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8ed6f8"/>
+      <stop offset="1" stop-color="#d8f0fb"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="576" fill="url(#sky)"/>
+  <circle cx="860" cy="90" r="46" fill="#fff4c2"/>
+  <ellipse cx="200" cy="120" rx="70" ry="22" fill="#ffffff" opacity=".85"/>
+  <ellipse cx="260" cy="132" rx="50" ry="18" fill="#ffffff" opacity=".7"/>
+  <rect x="0" y="430" width="1024" height="146" fill="#7ec850"/>
+  <path d="M0 430 Q 256 402 512 430 T 1024 430 V 576 H 0 Z" fill="#6ab53f"/>
+  <g transform="translate(512 330)">
+    <rect x="-150" y="-28" width="300" height="70" rx="26" fill="#e8493f"/>
+    <rect x="-150" y="-28" width="300" height="24" rx="12" fill="#f2695f"/>
+    <circle cx="-88" cy="46" r="34" fill="#26272b"/><circle cx="-88" cy="46" r="15" fill="#9aa0a8"/>
+    <circle cx="88" cy="46" r="34" fill="#26272b"/><circle cx="88" cy="46" r="15" fill="#9aa0a8"/>
+    <rect x="-60" y="-64" width="90" height="42" rx="12" fill="#26272b"/>
+    <rect x="-52" y="-56" width="56" height="26" rx="7" fill="#a8d8f0"/>
+  </g>
+  <text x="512" y="528" text-anchor="middle" font-family="Arial Black, Arial, sans-serif" font-size="64" font-weight="900" fill="#26272b" letter-spacing="6">DRIVE MAD</text>
+</svg>

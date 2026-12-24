@@ -1,5 +1,7 @@
 // Community Marketplace: browse listings, buy, create listings.
 // Separate from the official Shop — this is player-to-player trading.
+// v5: listing types (link / file / digital / service / chat-based),
+// chat-based purchases open a conversation with the seller.
 
 CSPages['marketplace'] = async function (el) {
   const session = getSessionUser();
@@ -16,6 +18,11 @@ CSPages['marketplace'] = async function (el) {
   const grid = el.querySelector('#ml-grid');
   const search = el.querySelector('#ml-search');
 
+  const DELIVERY_LABEL = {
+    direct: 'Direct', link: 'External link', file: 'File download',
+    digital: 'Digital product', service: 'Service', chat: 'Chat delivery',
+  };
+
   function sellerName(id) { return D.getProfileByUser(id)?.username || 'Unknown seller'; }
 
   function renderGrid() {
@@ -25,21 +32,29 @@ CSPages['marketplace'] = async function (el) {
       l.status === 'open' &&
       l.seller !== session.id &&
       ((l.title || '').toLowerCase().includes(q) || (l.description || '').toLowerCase().includes(q)));
-    if (!listings.length) { grid.innerHTML = '<div class="empty-state">No listings found. Be the first to sell something!</div>'; return; }
-    grid.innerHTML = listings.map(l => `
+    if (!listings.length) {
+      grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1;margin:auto">No listings found. Be the first to sell something!</div>';
+      return;
+    }
+    grid.innerHTML = listings.map(l => {
+      const dl = DELIVERY_LABEL[l.delivery] || 'Direct';
+      const chatBadge = l.delivery === 'chat' ? '<span class="badge rare">chat-based</span>' : '';
+      return `
       <div class="card hoverable">
-        <div class="item-thumb thumb-${l.rarity || 'common'}"><div class="cover-dots"></div>${icon('backpack', 34)}</div>
+        <div class="item-thumb thumb-${l.rarity || 'common'}"><div class="cover-dots"></div>${icon(l.delivery === 'chat' ? 'chat' : l.delivery === 'service' ? 'sliders' : 'backpack', 34)}</div>
         <div class="row-between">
           <h3>${l.title}</h3>
           <span class="badge ${l.type === 'auction' ? 'rare' : 'open'}">${l.type}</span>
         </div>
         <p class="muted small">${l.description || ''}</p>
+        <div class="tiny muted mb8">${icon('tag', 11)} ${dl} ${chatBadge}</div>
         <div class="row-between mt8">
           <span class="tiny muted">by ${cloudMode ? (l.seller_name || 'seller') : sellerName(l.seller)}</span>
           <span class="price-tag">${icon("coin",13)} ${l.price}</span>
         </div>
         <button class="btn primary sm mt8" style="width:100%" data-buy="${l.id}">Buy now</button>
-      </div>`).join('');
+      </div>`;
+    }).join('');
     grid.querySelectorAll('[data-buy]').forEach(btn => {
       btn.addEventListener('click', () => buyListing(btn.dataset.buy));
     });
@@ -59,13 +74,26 @@ CSPages['marketplace'] = async function (el) {
     if (!l || l.status !== 'open') { toastError('Listing no longer available'); return; }
     if (l.seller === session.id || (cloudMode && await Cloud.profileId()) === l.seller) { toastError('You cannot buy your own listing'); return; }
     const sellerLabel = cloudMode ? (l.seller_name || 'seller') : sellerName(l.seller);
-    const ok = await confirmDialog(`Buy <b>${l.title}</b> from ${sellerLabel} for <b>${icon('coin', 14)} ${l.price}</b>?`);
+    const isChat = l.delivery === 'chat';
+    const ok = await confirmDialog(`Buy <b>${l.title}</b> from ${sellerLabel} for <b>${icon('coin', 14)} ${l.price}</b>?` +
+      (isChat ? '<div class="tiny muted mt8">This is a chat-based listing: after purchase a conversation opens with the seller to arrange delivery.</div>' : ''));
     if (!ok) return;
     if (D.getBalance(session.id) < l.price) { toastError('Not enough coins'); return; }
     if (cloudMode) {
-      const res = await Cloud.buyListing(listingId);
-      if (!res.ok) { toastError(res.message || 'Purchase failed'); return; }
-      toastSuccess('Purchase complete! (server-verified)');
+      let res;
+      if (isChat) {
+        res = await Cloud.buyChatListing(listingId);
+        if (!res.ok) { toastError(res.message || 'Purchase failed'); return; }
+        toastSuccess('Purchase complete! A conversation with the seller has opened.');
+        if (res.space_id) {
+          location.hash = '#/chat';
+          setTimeout(() => window.dispatchEvent(new CustomEvent('chat:open-space', { detail: { spaceId: res.space_id } })), 1000);
+        }
+      } else {
+        res = await Cloud.buyListing(listingId);
+        if (!res.ok) { toastError(res.message || 'Purchase failed'); return; }
+        toastSuccess('Purchase complete! (server-verified)');
+      }
       if (window.Cloud) { cloudListings = await Cloud.fetchListings(); }
       renderGrid();
       window.dispatchEvent(new Event('coinswap:refresh'));
@@ -94,28 +122,54 @@ CSPages['marketplace'] = async function (el) {
         <div class="field"><label>Description</label><textarea class="textarea" name="description" rows="3" maxlength="300"></textarea></div>
         <div class="grid2">
           <div class="field"><label>Price (coins)</label><input class="input" type="number" name="price" min="1" required></div>
-          <div class="field"><label>Type</label>
+          <div class="field"><label>Listing type</label>
             <select class="select" name="type">
               <option value="fixed">Fixed price</option>
               <option value="auction">Auction</option>
-            </select>
-          </div>
+            </select></div>
         </div>
+        <div class="field"><label>What are you selling / how is it delivered?</label>
+          <select class="select" name="delivery" id="lf-delivery">
+            <option value="direct">Something I'll deliver directly</option>
+            <option value="link">External link</option>
+            <option value="file">File the buyer downloads</option>
+            <option value="digital">Digital product</option>
+            <option value="service">Custom service</option>
+            <option value="chat">Chat-based (conversation after purchase)</option>
+          </select></div>
+        <div class="field" id="lf-link-row" style="display:none"><label>Link</label>
+          <input class="input" name="link_url" maxlength="300" placeholder="https://…"></div>
+        <div class="field" id="lf-instr-row"><label>Instructions for buyers</label>
+          <textarea class="textarea" name="instructions" rows="2" maxlength="400" placeholder="What the buyer receives and how they receive it. Required for chat-based listings."></textarea></div>
         <div class="row" style="justify-content:flex-end">
           <button type="button" class="btn ghost" data-close>Cancel</button>
           <button type="submit" class="btn primary">List item</button>
         </div>
       </form>`);
+    const deliverySel = modal.querySelector('#lf-delivery');
+    deliverySel.addEventListener('change', () => {
+      modal.querySelector('#lf-link-row').style.display = deliverySel.value === 'link' ? '' : 'none';
+    });
     modal.querySelector('#listing-form').addEventListener('submit', (e) => {
       e.preventDefault();
       const f = Object.fromEntries(new FormData(e.target));
       if (!Number.isFinite(+f.price) || +f.price < 1) { toastError('Enter a valid price'); return; }
-      if (window.Cloud) Cloud.pushListing({ title: f.title, description: f.description, price: f.price, category: 'Art', type: f.type });
+      if (f.delivery === 'chat' && !(f.instructions || '').trim()) {
+        toastError('Chat-based listings need instructions telling buyers what they get');
+        return;
+      }
+      if (window.Cloud) Cloud.pushListing({ title: f.title, description: f.description, price: f.price, category: 'General', type: f.type, delivery: f.delivery, link_url: f.link_url || '', instructions: f.instructions || '' });
       D.insertRow('listings', {
         id: D.uidPrefixed('l'), title: f.title, description: f.description,
         price: Math.round(+f.price), seller: session.id, category: 'General',
-        status: 'open', type: f.type, created_at: D.nowISO(),
+        status: 'open', type: f.type, delivery: f.delivery, link_url: f.link_url || '',
+        instructions: f.instructions || '', created_at: D.nowISO(),
       });
+      try {
+        const c = JSON.parse(localStorage.getItem('v5.counters') || '{}');
+        c.listingsCreated = (c.listingsCreated || 0) + 1;
+        localStorage.setItem('v5.counters', JSON.stringify(c));
+      } catch (e2) {}
       closeModal();
       toastSuccess('Listing created!');
       renderGrid();
@@ -124,4 +178,4 @@ CSPages['marketplace'] = async function (el) {
 
   search.addEventListener('input', renderGrid);
   renderGrid();
-}
+};

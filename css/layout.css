@@ -162,6 +162,7 @@
 }
 .cover-glyph { position: relative; filter: drop-shadow(0 8px 20px rgba(0,0,0,.55)); }
 .cover-watermark { position: absolute; right: -16px; bottom: -22px; opacity: .08; transform: rotate(-14deg); pointer-events: none; }
+.cover-watermark svg { width: 130px; height: 130px; max-width: none; }
 .cover-amber { background: radial-gradient(130% 140% at 18% 0%, #4a3510, #171006 68%); color: var(--accent-strong); }
 .cover-blue { background: radial-gradient(130% 140% at 18% 0%, #16344f, #0a1420 68%); color: #8ec5ff; }
 .cover-mint { background: radial-gradient(130% 140% at 18% 0%, #0d352a, #07160f 68%); color: #5ceab4; }
@@ -319,3 +320,7 @@ table.admin-grid { width:100%; border-collapse:collapse; font-size:.85rem; }
 }
 .sidebar.collapsed .conn-chip { justify-content: center; padding: .45rem; }
 .sidebar.collapsed .conn-chip [data-conn-label] { display: none; }
+
+/* game official-style logos (local SVG marks) */
+.cover-glyph.game-logo svg { width: 52px; height: 52px; border-radius: 10px; box-shadow: 0 6px 18px rgba(0,0,0,.4); }
+.cover-watermark.game-logo-mark svg { width: 130px; height: 130px; opacity: .18; }

@@ -52,10 +52,9 @@ async function renderShell(el) {
       <aside class="sidebar" id="sidebar">
         <div class="brand">
           ${window.logoMark ? logoMark(38) : ''}
-          <div class="sidebar-title"><span>COIN SWAP</span><small>Trading Floor</small></div>
+          <div class="sidebar-title"><span>COIN SWAP</span><small>Play. Earn. Trade.</small></div>
         </div>
         <nav class="side-nav" id="side-nav" aria-label="Main navigation"></nav>
-        <div id="conn-slot"></div>
         <a class="user-chip" href="#/profile" id="user-chip" title="Your profile"></a>
       </aside>
       <div class="main-area">
@@ -74,7 +73,6 @@ async function renderShell(el) {
     </div>`;
 
   buildNav(profile);
-  if (window.Connection) Connection.mount(document.getElementById('conn-slot'));
   updateUserChip(profile);
   updateCoins(true);
   attachTopbar();
@@ -121,6 +119,7 @@ function updateUserChip(profile) {
   const roleBadge = idp ? idp.roleIcon(profile, 12) : '';
   chip.innerHTML = `
     <div class="av-fallback gold avatar-sm" style="flex-shrink:0">${(profile.username || '?')[0].toUpperCase()}</div>
+    ${profile.avatar ? `<img src="${profile.avatar}" alt="" style="width:34px;height:34px;border-radius:50%;object-fit:cover;flex-shrink:0">` : ''}
     <div class="chip-text">
       <b>${idp ? idp.escHtml(shown) : (profile.username || '?')}${roleBadge}</b>
       <span class="tiny">@${idp ? idp.escHtml(profile.username) : profile.username} · Level ${profile.level || 1} · ${icon('zap', 10)} ${(profile.xp || 0).toLocaleString()} XP</span>

@@ -197,6 +197,11 @@ function unlockAchievement(userId, achId) {
   if (window.Cloud) Cloud.pushInventoryRow({ ach_id: achId });
   if (ach.coin_reward) awardCoins(userId, { amount: ach.coin_reward, type: 'achievement', description: `Achievement: ${ach.name}` });
   if (ach.xp_reward) awardXp(userId, ach.xp_reward, `Achievement: ${ach.name}`);
+  // exclusive item rewards (hidden achievements): grant the linked shop item
+  if (ach.item_reward && D.getShopItem(ach.item_reward) && !D.hasItem(userId, ach.item_reward)) {
+    D.insertRow('inventory', { id: D.uidPrefixed('inv'), user_id: userId, item_id: ach.item_reward, ach_id: null, acquired_at: D.nowISO(), equipped: false });
+    if (window.Cloud) Cloud.pushInventoryRow({ item_id: ach.item_reward });
+  }
   D.notify(userId, { type: 'achievement', text: `Achievement unlocked: ${ach.name}!` });
   return ach;
 }
@@ -231,9 +236,9 @@ function toggleEquip(userId, itemId) {
 }
 window.Economy = window.E || E;
 
-// ---------- v4 achievements engine ----------
-// evaluates progress-based achievements from local data; call after any
-// meaningful action. Rewards flow through unlockAchievement.
+// ---------- v4/v5 achievements engine ----------
+// evaluates progress-based achievements from local data + v5 counters;
+// call after any meaningful action. Rewards flow through unlockAchievement.
 E.checkAch = function (userId) {
   try {
     const profile = D.getProfileByUser(userId);
@@ -241,7 +246,8 @@ E.checkAch = function (userId) {
     const inv = D.getInventory(userId);
     const items = inv.filter(r => r.item_id);
     const earned = profile.total_coins_earned || 0;
-    const spent = D.getTransactions(userId).filter(t => t.amount < 0).reduce((a, t) => a + Math.abs(t.amount), 0);
+    const txs = D.getTransactions(userId);
+    const spent = txs.filter(t => t.amount < 0).reduce((a, t) => a + Math.abs(t.amount), 0);
     const games = profile.total_games_played || 0;
     const friends = D.getFriends(userId).length;
     const level = profile.level || 1;
@@ -249,30 +255,53 @@ E.checkAch = function (userId) {
     const themesOwned = items.filter(r => { const it = D.getShopItem(r.item_id); return it && it.category === 'theme'; }).length;
     const cosmetics = items.filter(r => { const it = D.getShopItem(r.item_id); return it && (it.category === 'cosmetic' || it.category === 'border' || it.category === 'title'); }).length;
     const balance = profile.coins || 0;
-    const txs = D.getTransactions(userId);
+    let C = {};
+    try { C = JSON.parse(localStorage.getItem('v5.counters') || '{}'); } catch (e) { C = {}; }
+    const achievementsUnlocked = inv.filter(r => r.ach_id).length;
+    const bigWin = Math.max(0, ...txs.filter(t => t.amount > 0).map(t => t.amount));
+    const hrs = new Date().getHours();
+
+    function fam(prefix, value) {
+      // unlock every 'prefix-N' achievement whose threshold <= value
+      for (const a of D.getTable('achievements')) {
+        if (!a.id.startsWith(prefix + '-')) continue;
+        const n = Number(a.id.slice(prefix.length + 1));
+        if (Number.isFinite(n) && n <= value && !inv.some(r => r.ach_id === a.id)) unlockAchievement(userId, a.id);
+      }
+    }
+    fam('gp', games); fam('gp2', games);
+    fam('xp', xp); fam('xp2', xp);
+    fam('lvl', level); fam('lvl2', level);
+    fam('earn', earned); fam('earn2', earned);
+    fam('spend', spent); fam('spend2', spent);
+    fam('hold', balance); fam('hold2', balance);
+    fam('msg', C.msgsSent || 0); fam('msg2', C.msgsSent || 0);
+    fam('dm', C.dmsOpened || 0); fam('dm2', C.dmsOpened || 0);
+    fam('list', C.listingsCreated || 0); fam('list2', C.listingsCreated || 0);
+    fam('buy', C.purchases || 0); fam('buy2', C.purchases || 0);
+    fam('sale', C.sales || 0); fam('sale2', C.sales || 0);
+    fam('sub', C.submits || 0); fam('sub2', C.submits || 0);
+    fam('time', profile.total_playtime_minutes || 0); fam('time2', profile.total_playtime_minutes || 0);
+    fam('streak', profile.daily_streak || 0); fam('daily2', profile.daily_streak || 0);
+    fam('ach', achievementsUnlocked); fam('ach2', achievementsUnlocked);
+    fam('own', items.length); fam('own2', items.length);
+    fam('th', themesOwned); fam('th2', themesOwned);
+    fam('cos', cosmetics); fam('cos2', cosmetics);
+    fam('fr', friends);
+    fam('big', bigWin);
 
     const checks = {
-      'g-play-1': games >= 1, 'g-play-10': games >= 10, 'g-play-25': games >= 25,
-      'g-play-50': games >= 50, 'g-play-100': games >= 100, 'g-play-250': games >= 250,
-      'g-play-500': games >= 500, 'g-play-1000': games >= 1000,
-      'g-xp-100': xp >= 100, 'g-xp-500': xp >= 500, 'g-xp-1000': xp >= 1000,
-      'g-xp-2500': xp >= 2500, 'g-xp-5000': xp >= 5000,
-      'g-level-5': level >= 5, 'g-level-10': level >= 10, 'g-level-20': level >= 20,
-      'g-level-35': level >= 35, 'g-level-50': level >= 50,
-      'c-earn-100': earned >= 100, 'c-earn-500': earned >= 500, 'c-earn-1000': earned >= 1000,
-      'c-earn-5000': earned >= 5000, 'c-earn-10000': earned >= 10000, 'c-earn-50000': earned >= 50000,
-      'c-spend-100': spent >= 100, 'c-spend-1000': spent >= 1000,
-      'c-spend-5000': spent >= 5000, 'c-spend-25000': spent >= 25000,
-      'c-balance-1000': balance >= 1000, 'c-balance-10000': balance >= 10000,
       'c-broke': balance === 0 && txs.length > 0,
-      's-first-item': items.length >= 1, 's-5-items': items.length >= 5,
-      's-15-items': items.length >= 15, 's-40-items': items.length >= 40, 's-100-items': items.length >= 100,
-      's-theme': themesOwned >= 1, 's-3-themes': themesOwned >= 3, 's-all-themes': themesOwned >= Object.keys(window.PremiumThemes || {}).length,
-      's-5-cosmetics': cosmetics >= 5, 's-15-cosmetics': cosmetics >= 15,
-      'soc-first-friend': friends >= 1, 'soc-5-friends': friends >= 5, 'soc-20-friends': friends >= 20,
+      's-all-themes': themesOwned >= Object.keys(window.PremiumThemes || {}).length,
+      'soc-first-friend': friends >= 1,
       'e-daily-1': txs.some(t => t.type === 'daily'),
       'a-birthday': profile.created_at && (Date.now() - new Date(profile.created_at).getTime()) > 30 * 864e5,
       'a-veteran': profile.created_at && (Date.now() - new Date(profile.created_at).getTime()) > 180 * 864e5,
+      'h-night-owl': hrs >= 2 && hrs < 4,
+      'h-early-bird': hrs < 6,
+      'h-42': balance === 42,
+      'h-nickname': !!(profile.display_name && profile.display_name.length),
+      'h-midnight-shop': hrs === 0 && txs.some(t => t.amount < 0),
     };
     for (const [id, ok] of Object.entries(checks)) {
       if (ok && !inv.some(r => r.ach_id === id)) unlockAchievement(userId, id);
@@ -280,15 +309,26 @@ E.checkAch = function (userId) {
   } catch (e) { /* never break gameplay over achievements */ }
 };
 
-// night-owl / early-bird hidden checks (run once per heartbeat-ish)
+// achievement counters: purchases / sales via transactions, submits via RPC log
 (function () {
-  const h = new Date().getHours();
-  document.addEventListener('coinswap:refresh', () => {
+  function bump(key, n) {
+    try {
+      const c = JSON.parse(localStorage.getItem('v5.counters') || '{}');
+      c[key] = (c[key] || 0) + (n || 1);
+      localStorage.setItem('v5.counters', JSON.stringify(c));
+    } catch (e) {}
+  }
+  window.addEventListener('coinswap:refresh', () => {
     try {
       const u = getSessionUser();
       if (!u) return;
-      if (h >= 2 && h < 4) E.unlockAchievement(u.id, 'h-night-owl');
-      if (h < 6) E.unlockAchievement(u.id, 'h-early-bird');
+      const txs = D.getTransactions(u.id);
+      const buys = txs.filter(t => t.type === 'marketplace_buy').length;
+      const sales = txs.filter(t => t.type === 'marketplace_sale').length;
+      const C = JSON.parse(localStorage.getItem('v5.counters') || '{}');
+      if ((C.purchases || 0) < buys) { localStorage.setItem('v5.counters', JSON.stringify({ ...C, purchases: buys, sales: Math.max(C.sales || 0, sales) })); }
+      if (window.E && E.checkAch) E.checkAch(u.id);
     } catch (e) {}
   });
+  window.__v5bump = bump;
 })();

@@ -71,13 +71,30 @@
 
   // ---------- generated cover art for games ----------
   const ART_PALETTE = { flag: 'amber', rocket: 'blue', ghost: 'mint', dice: 'mint', ball: 'blue', target: 'amber' };
+  // official-style logo marks per game (local SVG — no external requests)
+  const GAME_LOGOS = {
+    'g-2048': '<svg viewBox="0 0 64 64"><rect x="4" y="4" width="56" height="56" rx="10" fill="#edc22e"/><text x="32" y="42" text-anchor="middle" font-family="Arial,sans-serif" font-size="24" font-weight="800" fill="#776e65">2048</text></svg>',
+    'g-cookie': '<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="26" fill="#d9a156"/><circle cx="24" cy="24" r="4" fill="#7c5a2d"/><circle cx="40" cy="30" r="3.4" fill="#7c5a2d"/><circle cx="30" cy="42" r="3.8" fill="#7c5a2d"/><circle cx="44" cy="44" r="2.6" fill="#7c5a2d"/></svg>',
+    'g-doodle': '<svg viewBox="0 0 64 64"><circle cx="32" cy="34" r="16" fill="#7ed957"/><circle cx="26" cy="30" r="2.6" fill="#fff"/><circle cx="38" cy="30" r="2.6" fill="#fff"/><path d="M12 30c-4-2-6-8-2-12 3 2 6 4 8 8M52 30c4-2 6-8 2-12-3 2-6 4-8 8" fill="#5cb842"/><path d="M28 50l4-6 4 6" stroke="#5cb842" stroke-width="3" fill="none" stroke-linecap="round"/></svg>',
+    'g-drivemad': '<svg viewBox="0 0 64 64"><rect x="6" y="30" width="52" height="18" rx="8" fill="#e8493f"/><rect x="14" y="18" width="24" height="14" rx="5" fill="#26272b"/><circle cx="20" cy="50" r="7" fill="#26272b"/><circle cx="44" cy="50" r="7" fill="#26272b"/><circle cx="20" cy="50" r="2.8" fill="#9aa0a8"/><circle cx="44" cy="50" r="2.8" fill="#9aa0a8"/></svg>',
+    'g-flappy': '<svg viewBox="0 0 64 64"><circle cx="30" cy="32" r="17" fill="#f7d51d"/><circle cx="36" cy="26" r="3" fill="#fff"/><circle cx="37" cy="26" r="1.4" fill="#26272b"/><path d="M44 30l8 2-8 4z" fill="#f66733"/><path d="M18 34c-5-1-9-5-9-9 4 0 8 2 11 5" fill="#e8b60c"/></svg>',
+    'g-idlebreak': '<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="17" fill="#e74c3c"/><circle cx="32" cy="32" r="11" fill="#f8f4ec"/><circle cx="32" cy="32" r="5" fill="#e74c3c"/></svg>',
+    'g-ngon': '<svg viewBox="0 0 64 64"><polygon points="32,6 57,50 7,50" fill="none" stroke="#7ed957" stroke-width="5"/><circle cx="32" cy="38" r="7" fill="#7ed957"/></svg>',
+    'g-paperio': '<svg viewBox="0 0 64 64"><rect x="6" y="6" width="52" height="52" rx="8" fill="#2b6cd4"/><path d="M14 44V20c0-3 2-6 6-6h18" stroke="#fff" stroke-width="6" fill="none" stroke-linecap="round"/></svg>',
+    'g-retrobowl': '<svg viewBox="0 0 64 64"><ellipse cx="32" cy="32" rx="24" ry="16" transform="rotate(-30 32 32)" fill="#8b5a2b"/><path d="M22 42l20-20M26 26l4 4M34 18l4 4M18 34l4 4" stroke="#fff" stroke-width="2.4"/></svg>',
+    'g-spacebar': '<svg viewBox="0 0 64 64"><rect x="6" y="24" width="52" height="16" rx="6" fill="#5a6d8a"/><rect x="10" y="27" width="44" height="7" rx="3" fill="#8fa3c0"/></svg>',
+  };
   window.gameCover = function (g) {
     const art = g.art || 'games';
     const pal = ART_PALETTE[art] || 'slate';
+    const logo = GAME_LOGOS[g.id];
+    const mark = logo
+      ? '<div class="cover-glyph game-logo">' + logo + '</div>'
+      : '<div class="cover-glyph">' + icon(art, 52) + '</div>';
     return '<div class="game-thumb cover cover-' + pal + '">' +
       '<div class="cover-dots"></div>' +
-      '<div class="cover-watermark">' + icon(art, 130) + '</div>' +
-      '<div class="cover-glyph">' + icon(art, 52) + '</div>' +
+      '<div class="cover-watermark">' + (logo || icon(art, 130)) + '</div>' +
+      mark +
       '</div>';
   };
 

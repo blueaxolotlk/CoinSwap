@@ -232,10 +232,10 @@ function gameloop() {
    }
 }
 
-//Handle space bar
+//Handle space bar OR up arrow
 $(document).keydown(function(e){
-   //space bar!
-   if(e.keyCode == 32)
+   //space bar or ArrowUp!
+   if(e.keyCode == 32 || e.keyCode == 38)
    {
       //in ScoreScreen, hitting space should click the "replay" button. else it's just a regular spacebar hit
       if(currentstate == states.ScoreScreen)

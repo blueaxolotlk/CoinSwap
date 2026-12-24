@@ -1,80 +1,166 @@
-// Games hub: browse, launch embedded games via sandboxed iframe, reward bridge.
+// Games hub: browse, launch embedded games FULLSCREEN, reward bridge.
 // Reward protocol: games post { type:'COINSWAP_REWARD', coins, xp, score } to
-// the parent window. Amounts are clamped server-side in production (see
-// supabase/functions/validate-game-reward) and capped locally here.
+// the parent window. Amounts are clamped server-side in production.
+// v5: search + category filter, submission types + earnings estimator,
+// fullscreen player that gives the game the entire screen.
 
 CSPages['games'] = async function (el) {
   const session = getSessionUser();
   if (!session) { el.innerHTML = '<div class="empty-state">Please log in.</div>'; return; }
   const games = D.getGames();
   const active = games.filter(g => g.status === 'active');
-  const featured = games.find(g => g.featured);
+  const categories = [...new Set(games.map(g => g.category).filter(Boolean))];
 
   el.innerHTML = `
     <div class="page-header"><div class="page-title">Games</div><div class="muted small">${active.length} game${active.length === 1 ? '' : 's'} available</div></div>
-    <div class="row mb16" style="gap:8px">
+    <div class="row mb16" style="gap:8px;flex-wrap:wrap">
+      <input class="input" id="game-search" placeholder="Search games…" style="max-width:260px">
+      <select class="select" id="game-cat" style="max-width:170px">
+        <option value="">All categories</option>
+        ${categories.map(c => `<option value="${c}">${c}</option>`).join('')}
+      </select>
+      <div class="grow"></div>
       <button class="btn ghost sm" id="submit-game-btn">${icon('plus', 13)} Submit your own game</button>
     </div>
-    ${games.length === 0 ? '<div class="empty-state">' + icon('games', 30) + '<br><b>No games yet</b><br><span class="muted small">Games are coming soon — the arena is being prepared.</span></div>' : `
-    <div class="grid">
-      ${games.map(g => `
-        <div class="card hoverable game-card ${g.status !== 'active' ? 'game-maintenance' : ''}" data-game="${g.id}" style="cursor:pointer">
-          ${window.gameCover(g)}
-          <div class="game-body">
-            <div class="row-between">
-              <h3>${g.name}</h3>
-              <span class="badge ${g.status}">${g.status}</span>
-            </div>
-            <p class="muted small grow">${g.description || ''}</p>
-            <div class="row-between mt8">
-              <span class="tiny muted">up to <b class="num" style="color:var(--accent-strong)">+${g.coins || 0}</b>${icon('coin', 12)} · <b class="num" style="color:var(--mint)">+${g.xp || 0}</b> XP</span>
-              <button class="btn ${g.status === 'active' ? 'primary' : 'ghost'} sm" data-play="${g.id}" ${g.status !== 'active' ? 'disabled' : ''}>${g.status === 'active' ? 'Play' : 'Maintenance'}</button>
-            </div>
+    <div class="grid" id="games-grid"></div>`;
+
+  const grid = el.querySelector('#games-grid');
+  const searchEl = el.querySelector('#game-search');
+  const catEl = el.querySelector('#game-cat');
+
+  function renderGrid() {
+    const q = (searchEl.value || '').toLowerCase();
+    const cat = catEl.value;
+    const shown = games.filter(g =>
+      (!cat || g.category === cat) &&
+      (!q || g.name.toLowerCase().includes(q) || (g.description || '').toLowerCase().includes(q)));
+    if (!shown.length) {
+      grid.innerHTML = `<div class="empty-state">${icon('games', 30)}<br><b>No games match "${chatEsc(q || cat)}"</b><br>
+        <button class="btn ghost sm mt8" id="game-clear">Clear search</button></div>`;
+      grid.querySelector('#game-clear')?.addEventListener('click', () => { searchEl.value = ''; catEl.value = ''; renderGrid(); });
+      return;
+    }
+    grid.innerHTML = shown.map(g => `
+      <div class="card hoverable game-card ${g.status !== 'active' ? 'game-maintenance' : ''}" data-game="${g.id}" style="cursor:pointer">
+        ${window.gameCover(g)}
+        <div class="game-body">
+          <div class="row-between">
+            <h3>${g.name}</h3>
+            <span class="badge ${g.status}">${g.status}</span>
           </div>
-        </div>`).join('')}
-    </div>`}`;
+          <p class="muted small grow">${g.description || ''}</p>
+          <div class="row-between mt8">
+            <span class="tiny muted">up to <b class="num" style="color:var(--accent-strong)">+${g.coins || 0}</b>${icon('coin', 12)} · <b class="num" style="color:var(--mint)">+${g.xp || 0}</b> XP</span>
+            <button class="btn ${g.status === 'active' ? 'primary' : 'ghost'} sm" data-play="${g.id}" ${g.status !== 'active' ? 'disabled' : ''}>${g.status === 'active' ? 'Play' : 'Maintenance'}</button>
+          </div>
+        </div>
+      </div>`).join('');
+    grid.querySelectorAll('[data-play]').forEach(btn => {
+      btn.addEventListener('click', (e) => { e.stopPropagation(); launch(el, btn.dataset.play); });
+    });
+    grid.querySelectorAll('[data-game]').forEach(card => {
+      card.addEventListener('click', () => launch(el, card.dataset.game));
+    });
+  }
+  searchEl.addEventListener('input', renderGrid);
+  catEl.addEventListener('change', renderGrid);
+  renderGrid();
 
-  el.querySelectorAll('[data-play]').forEach(btn => {
-    btn.addEventListener('click', (e) => { e.stopPropagation(); launch(el, btn.dataset.play); });
-  });
-  el.querySelectorAll('[data-game]').forEach(card => {
-    card.addEventListener('click', () => launch(el, card.dataset.game));
-  });
-
-  // community game submissions
+  // ---------- submission wizard with earnings estimator ----------
   const submitBtn = el.querySelector('#submit-game-btn');
   if (submitBtn) submitBtn.addEventListener('click', () => {
     const m = openModal(`
       <h2>Submit a game</h2>
-      <p class="tiny muted">HTML/CSS/JS code (max 5 MB) or a link to a hosted version. Reviewed by staff before listing. Approved creators earn 250 coins.</p>
-      <input class="input mb8" id="sg-title" placeholder="Game title" maxlength="60">
+      <p class="tiny muted">Approved games are listed for everyone and the default creator reward is <b>750 coins</b> (the owner may adjust this). You can submit just a game name, a link, a GitHub repo, or full source code.</p>
+      <input class="input mb8" id="sg-title" placeholder="Game name (required)" maxlength="60">
       <textarea class="input mb8" id="sg-desc" placeholder="Short description" rows="2" maxlength="500"></textarea>
-      <input class="input mb8" id="sg-link" placeholder="Link (https://github.com/… or hosted URL)" maxlength="300">
-      <textarea class="input mb8" id="sg-code" placeholder="…or paste your full index.html code here" rows="8" maxlength="5500000"></textarea>
-      <div class="tiny muted mb8" id="sg-size">0 bytes</div>
+      <div class="field"><label>How do you want to submit it?</label>
+        <select class="select" id="sg-kind">
+          <option value="name">Game name only</option>
+          <option value="link">Game name + link</option>
+          <option value="github">Game name + GitHub repository</option>
+          <option value="code">Game name + source code</option>
+        </select></div>
+      <input class="input mb8" id="sg-link" placeholder="Link (shown for link/GitHub submissions)" maxlength="300" style="display:none">
+      <textarea class="input mb8" id="sg-code" placeholder="…or paste your full index.html code here" rows="7" maxlength="5500000" style="display:none"></textarea>
+      <div class="tiny muted mb8" id="sg-size"></div>
+      <div class="field mb8"><label>What rating does your game deserve?</label>
+        <select class="select" id="sg-rating">
+          <option value="1">★ Rough prototype</option>
+          <option value="2">★★ Decent</option>
+          <option value="3" selected>★★★ Good</option>
+          <option value="4">★★★★ Really polished</option>
+          <option value="5">★★★★★ Masterpiece</option>
+        </select></div>
+      <div class="card mb8" id="sg-estimate" style="padding:10px 14px"></div>
       <div class="row" style="justify-content:flex-end;gap:8px">
         <button class="btn ghost sm" data-close>Cancel</button>
         <button class="btn primary sm" id="sg-send">Submit for review</button>
       </div>`);
+
+    const kindEl = m.querySelector('#sg-kind');
+    const linkEl = m.querySelector('#sg-link');
     const codeEl = m.querySelector('#sg-code');
-    codeEl.addEventListener('input', () => {
-      m.querySelector('#sg-size').textContent = new Blob([codeEl.value]).size.toLocaleString() + ' bytes / 5,242,880 max';
+    const ratingEl = m.querySelector('#sg-rating');
+    const estEl = m.querySelector('#sg-estimate');
+    const titleEl = m.querySelector('#sg-title');
+
+    function estimate() {
+      const kind = kindEl.value;
+      const rating = +ratingEl.value;
+      const descLen = m.querySelector('#sg-desc').value.trim().length;
+      // estimators — clearly labeled as ESTIMATES; the owner decides the real reward
+      let min = 0, max = 0, note = '';
+      if (kind === 'name') {
+        min = 10; max = 50;
+        note = 'Name-only submissions are worth at most 50 coins — they only reserve the idea.';
+        min = Math.min(min, max); // bonuses never push name-only past 50
+      } else if (kind === 'link' || kind === 'github') {
+        min = 100 + rating * 40; max = 300 + rating * 40;
+        note = 'Link submissions can earn up to 500 coins.';
+        if (kind === 'github') { min += 30; max += 60; note += ' GitHub repos earn a small completeness bonus.'; }
+      } else {
+        min = 150 + rating * 50; max = 350 + rating * 50;
+        note = 'Source-code submissions can earn up to 500 coins.';
+      }
+      if (descLen > 80) { min += 25; max += 25; note += ' Nice description: +25 bonus estimate.'; }
+      if (titleEl.value.trim().length > 3) { min += 10; max += 10; }
+      if (kind === 'name') { min = Math.min(min, 50); max = Math.min(max, 50); }
+      min = Math.min(min, max);
+      estEl.innerHTML = `<div class="row-between"><span class="small"><b>Estimated earnings:</b></span>
+        <span class="price-tag">${icon('coin', 13)} ${min} – ${max}</span></div>
+        <div class="tiny muted mt4">${note} If approved, you get the <b>creator reward</b> (currently 750 coins) — the estimate is only a guide. The owner sets the final amount.</div>`;
+    }
+    kindEl.addEventListener('change', () => {
+      linkEl.style.display = kindEl.value === 'name' ? 'none' : '';
+      codeEl.style.display = kindEl.value === 'code' ? '' : 'none';
+      linkEl.placeholder = kindEl.value === 'github' ? 'https://github.com/you/your-game' : 'https://link-to-your-game';
+      estimate();
     });
+    ratingEl.addEventListener('change', estimate);
+    m.querySelector('#sg-desc').addEventListener('input', estimate);
+    titleEl.addEventListener('input', estimate);
+    codeEl.addEventListener('input', () => {
+      m.querySelector('#sg-size').textContent = codeEl.value ? new Blob([codeEl.value]).size.toLocaleString() + ' bytes / 5,242,880 max' : '';
+    });
+    estimate();
+
     m.querySelector('#sg-send').addEventListener('click', async () => {
       const client = await getSupabase();
       if (!client) { toastError('Submissions need Online Mode'); return; }
+      const kind = kindEl.value;
       const { data, error } = await client.rpc('app_submit_game', {
-        p_title: m.querySelector('#sg-title').value.trim(),
+        p_title: titleEl.value.trim(),
         p_description: m.querySelector('#sg-desc').value.trim(),
-        p_code: codeEl.value,
-        p_link: m.querySelector('#sg-link').value.trim(),
+        p_code: kind === 'code' ? codeEl.value : '',
+        p_link: (kind === 'link' || kind === 'github') ? linkEl.value.trim() : '',
       });
       if (error) { toastError(error.message); return; }
       toastSuccess('Submitted for review!');
       m.querySelector('[data-close]').click();
     });
   });
-}
+};
 
 // ============================================================
 // Game loading + sanitization gauntlet.
@@ -144,6 +230,8 @@ async function loadGameIntoFrame(g, frame) {
   }
 }
 
+// v5: FULLSCREEN game player — the game gets the entire screen; only a slim
+// overlay bar with the name + close button floats on top.
 function launch(el, gameId) {
   const session = getSessionUser();
   const g = D.getGame(gameId);
@@ -151,27 +239,40 @@ function launch(el, gameId) {
   if (g.status !== 'active') { toast('This game is in maintenance. Try again later!'); return; }
 
   let lastBeat = Date.now();
-  const modal = openModal(`
-    <div class="row-between mb8">
-      <h2>${g.name}</h2>
-      <button class="btn ghost sm" data-close>${icon('x', 14)} Close</button>
-    </div>
-    <p class="tiny muted mb8">${g.instructions || ''}</p>
-    <iframe class="game-frame" id="game-frame" src="${g.url}" allow="autoplay; fullscreen" allowfullscreen
-      sandbox="allow-scripts allow-same-origin allow-forms"></iframe>
-    <div class="row mt8">
-      <span class="tiny muted" id="session-timer">Session: 0m</span>
+  const wrap = document.createElement('div');
+  wrap.id = 'game-fullscreen';
+  wrap.style.cssText = 'position:fixed;inset:0;z-index:99990;background:var(--bg,#0a0c11)';
+  wrap.innerHTML = `
+    <div style="position:absolute;top:0;left:0;right:0;z-index:2;display:flex;align-items:center;gap:10px;padding:8px 14px;background:linear-gradient(rgba(0,0,0,.7),transparent);color:#fff">
+      <b>${g.name}</b>
+      <span class="tiny" style="opacity:.7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${g.description || ''}</span>
       <div class="grow"></div>
-      <span class="tiny muted">Rewards post automatically when the game reports them</span>
+      <span class="tiny" id="session-timer" style="opacity:.7">0m</span>
+      <button class="btn danger sm" id="game-exit">${icon('x', 14)} Close</button>
     </div>
-  `, { wide: true });
+    <iframe id="game-frame" allow="autoplay; fullscreen" allowfullscreen
+      style="position:absolute;inset:0;width:100%;height:100%;border:0"
+      sandbox="allow-scripts allow-same-origin allow-forms"></iframe>`;
+  document.body.appendChild(wrap);
+  document.body.style.overflow = 'hidden';
 
   D.incrementGamesPlayed(session.id);
   E.checkFirstGameAchievement(session.id);
-  loadGameIntoFrame(g, modal.querySelector('#game-frame'));
+  const frame = wrap.querySelector('#game-frame');
+  loadGameIntoFrame(g, frame);
   const startedAt = Date.now();
 
-  // playtime heartbeat every 60s while the modal is open (meaningful activity)
+  function finish() {
+    clearInterval(timer);
+    window.removeEventListener('message', onMessage);
+    document.removeEventListener('keydown', exitOnEsc);
+    const mins = Math.round((Date.now() - lastBeat) / 60000);
+    if (mins >= 1) E.recordPlaytime(session.id, mins);
+    wrap.remove();
+    document.body.style.overflow = '';
+    window.dispatchEvent(new Event('coinswap:refresh'));
+  }
+
   const timer = setInterval(() => {
     const mins = Math.round((Date.now() - lastBeat) / 60000);
     if (mins >= 1) {
@@ -179,9 +280,13 @@ function launch(el, gameId) {
       lastBeat = Date.now();
       updateCoins();
     }
-    const t = document.getElementById('session-timer');
-    if (t) t.textContent = 'Session: ' + Math.round((Date.now() - startedAt) / 60000) + 'm';
+    const t = wrap.querySelector('#session-timer');
+    if (t) t.textContent = Math.round((Date.now() - startedAt) / 60000) + 'm';
   }, 30000);
+
+  const exitOnEsc = (e) => { if (e.key === 'Escape') finish(); };
+  document.addEventListener('keydown', exitOnEsc);
+  wrap.querySelector('#game-exit').addEventListener('click', finish);
 
   // Reward bridge: the embedded game messages the parent window.
   const onMessage = (e) => {
@@ -202,13 +307,4 @@ function launch(el, gameId) {
     window.dispatchEvent(new Event('coinswap:refresh'));
   };
   window.addEventListener('message', onMessage);
-
-  modal.querySelector('[data-close]')?.addEventListener('click', () => {
-    clearInterval(timer);
-    window.removeEventListener('message', onMessage);
-    const mins = Math.round((Date.now() - lastBeat) / 60000);
-    if (mins >= 1) E.recordPlaytime(session.id, mins);
-    closeModal();
-    window.dispatchEvent(new Event('coinswap:refresh'));
-  });
 }

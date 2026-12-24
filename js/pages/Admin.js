@@ -50,20 +50,25 @@ CSPages['admin'] = async function (el) {
 
   // ---------------- users ----------------
   async function drawUsers() {
-    const res = await Cloud.adminUsers();
+    const q = (drawUsers._q || '').trim();
+    const res = await Cloud.adminSearchUsers(q);
     if (res.error) { body.innerHTML = `<div class="empty-state">${adminEsc(res.error)}</div>`; return; }
     cachedUsers = res.users || [];
     body.innerHTML = `
       <div class="card mb16" style="padding:10px 14px"><div class="row-between">
-        <span class="small">${cachedUsers.length} account(s) — first registered account is the Owner.</span>
-        <span class="tiny muted">coin adjustments / roles / deletions are all logged</span>
+        <div class="row" style="gap:8px">
+          <input class="input" id="users-q" placeholder="Search username / display name / email…" style="max-width:280px" value="${adminEsc(drawUsers._q || '')}">
+          <button class="btn primary sm" id="users-search">Search</button>
+          ${drawUsers._q ? '<button class="btn ghost sm" id="users-clear">Clear</button>' : ''}
+        </div>
+        <span class="tiny muted">${cachedUsers.length} account(s) — coin adjustments / roles / bans are all logged</span>
       </div></div>
       <div class="card" style="padding:0;overflow:auto">
       <table class="admin-grid">
         <thead><tr><th>User</th><th>Username</th><th>Email</th><th>Role</th><th>Status</th><th>Coins</th><th>Level</th><th>Joined</th><th>Actions</th></tr></thead>
         <tbody>
         ${cachedUsers.map(u => `<tr>
-          <td><b>${adminEsc(idp ? idp.name(u) : (u.display_name || u.username))}</b></td>
+          <td><b>${adminEsc(idp ? idp.name(u) : (u.display_name || u.username))}</b>${u.active_punishments ? ' <span class="badge rare">punished</span>' : ''}</td>
           <td class="mono">@${adminEsc(u.username)}</td>
           <td class="mono tiny">${adminEsc(u.email)}</td>
           <td>${idp ? idp.roleIcon(u, 12) : ''} ${adminEsc(u.role || 'member')}</td>
@@ -73,7 +78,8 @@ CSPages['admin'] = async function (el) {
           <td class="tiny">${new Date(u.created_at).toLocaleDateString()}</td>
           <td>
             <div class="row" style="gap:4px">
-              <button class="btn ghost sm" data-coins="${adminEsc(u.username)}" title="Adjust coins">Coins</button>
+              <button class="btn ghost sm" data-detail="${adminEsc(u.username)}" title="Full profile">Detail</button>
+              <button class="btn ghost sm" data-coins="${adminEsc(u.username)}" title="Give or remove coins">Coins</button>
               ${isOwner && u.role !== 'owner' ? `<button class="btn ghost sm" data-role="${adminEsc(u.username)}" data-to="${u.role === 'admin' ? 'member' : 'admin'}">${u.role === 'admin' ? 'Demote' : 'Promote'}</button>` : ''}
               ${isOwner && u.role !== 'owner' ? `<button class="btn danger sm" data-del="${adminEsc(u.username)}">Delete</button>` : ''}
             </div>
@@ -82,8 +88,14 @@ CSPages['admin'] = async function (el) {
         </tbody>
       </table></div>`;
 
+    body.querySelector('#users-search').addEventListener('click', () => { drawUsers._q = body.querySelector('#users-q').value; drawUsers(); });
+    body.querySelector('#users-q').addEventListener('keydown', (e) => { if (e.key === 'Enter') { drawUsers._q = body.querySelector('#users-q').value; drawUsers(); } });
+    const clearBtn = body.querySelector('#users-clear');
+    if (clearBtn) clearBtn.addEventListener('click', () => { drawUsers._q = ''; drawUsers(); });
+
+    body.querySelectorAll('[data-detail]').forEach(b => b.addEventListener('click', () => userDetail(b.dataset.detail)));
     body.querySelectorAll('[data-coins]').forEach(b => b.addEventListener('click', async () => {
-      const amount = prompt('Adjust coins for ' + b.dataset.coins + ' (negative to remove):');
+      const amount = prompt('Adjust coins for ' + b.dataset.coins + '\nPositive = GIVE (created from nothing)\nNegative = REMOVE (destroyed):');
       if (amount === null) return;
       const n = parseInt(amount);
       if (!Number.isFinite(n)) { toastError('Invalid amount'); return; }
@@ -106,6 +118,128 @@ CSPages['admin'] = async function (el) {
       if (res.error) { toastError(res.error); return; }
       toastSuccess('Account deleted (logged)');
       drawUsers();
+    }));
+  }
+
+  // ---------------- user detail + moderation ----------------
+  async function userDetail(username) {
+    const d = await Cloud.adminUserDetail(username);
+    if (d.error) { toastError(d.error); return; }
+    const p = d.profile || {};
+    const punishments = (d.punishments || []).filter(x => x.active);
+    const modal = openModal(`
+      <div class="row-between mb8"><h2 style="margin:0">@${adminEsc(p.username)}</h2>
+        <span class="badge ${p.role === 'owner' ? 'legendary' : p.role === 'admin' ? 'epic' : ''}">${adminEsc(p.role || 'member')}</span></div>
+      <p class="tiny muted mb8">${adminEsc(p.display_name || '(no display name)')} · ${adminEsc(p.email || '')} · joined ${new Date(p.created_at).toLocaleDateString()} · last seen ${p.last_seen ? new Date(p.last_seen).toLocaleString() : 'never'}</p>
+      <div class="grid2 mb8 small">
+        <div>Coins: <b style="color:var(--gold)">${(p.coins || 0).toLocaleString()}</b></div>
+        <div>Total earned: <b>${(p.total_coins_earned || 0).toLocaleString()}</b></div>
+        <div>XP: <b>${(p.xp || 0).toLocaleString()}</b> · Level ${p.level || 1}</div>
+        <div>Playtime: <b>${Math.round((p.total_playtime_minutes || 0) / 60)}h ${p.total_playtime_minutes % 60}m</b></div>
+        <div>Games played: <b>${p.total_games_played || 0}</b></div>
+        <div>Listings: <b>${(d.stats && d.stats.listings) || 0}</b> · Orders: <b>${(d.stats && d.stats.orders) || 0}</b></div>
+      </div>
+      <div class="field"><label>Inventory (${(d.inventory || []).length} items)</label>
+        <div class="stack tiny" style="max-height:90px;overflow:auto;background:var(--bg-2);border-radius:8px;padding:6px 10px">${(d.inventory || []).map(i => adminEsc(i.item_id || i.ach_id || '?')).join(', ') || '<span class=\'muted\'>empty</span>'}</div></div>
+      <div class="field"><label>Achievements (${(d.achievements || []).length})</label>
+        <div class="stack tiny" style="max-height:90px;overflow:auto;background:var(--bg-2);border-radius:8px;padding:6px 10px">${(d.achievements || []).map(a => adminEsc(a.ach_id)).join(', ') || '<span class=\'muted\'>none</span>'}</div></div>
+      <div class="field"><label>Recent transactions</label>
+        <div class="stack tiny" style="max-height:110px;overflow:auto;background:var(--bg-2);border-radius:8px;padding:6px 10px">${(d.transactions || []).map(t => `<div>${adminEsc(t.ts && String(t.ts).slice(0, 10))} · ${t.amount > 0 ? '+' : ''}${t.amount} · ${adminEsc(t.type)} · ${adminEsc(t.description || '')}</div>`).join('') || '<span class=\'muted\'>none</span>'}</div></div>
+      <div class="field"><label>Conversations: ${(d.chat_spaces || []).map(s => s.kind).join(', ') || 'none'}</label></div>
+      <div class="card mb8" style="padding:10px">
+        <b class="small">Moderation</b>
+        <div class="row mt8" style="gap:6px;flex-wrap:wrap">
+          <button class="btn ghost sm" id="md-ban">Ban</button>
+          <button class="btn ghost sm" id="md-mute">Mute</button>
+          ${punishments.length ? '<button class="btn primary sm" id="md-manage">Manage active (' + punishments.length + ')</button>' : '<span class="tiny muted" style="align-self:center">No active punishments</span>'}
+        </div>
+      </div>
+      ${isOwner ? `
+      <div class="card mb8" style="padding:10px">
+        <b class="small">Account management (owner only)</b>
+        <div class="row mt8" style="gap:6px;flex-wrap:wrap;align-items:center">
+          <input class="input" id="md-newpass" placeholder="New password" style="max-width:180px">
+          <button class="btn ghost sm" id="md-setpass">Set password</button>
+          <button class="btn ghost sm" id="md-forcechat">Force conversation</button>
+        </div>
+      </div>` : ''}`,
+      { wide: true });
+
+    async function moderate(type) {
+      const hoursStr = prompt((type === 'ban' ? 'Ban' : 'Mute') + ' @' + username + '\nLeave empty for PERMANENT, or enter hours (e.g. 24):');
+      if (hoursStr === null) return;
+      const hours = hoursStr.trim() === '' ? null : parseInt(hoursStr);
+      if (hoursStr.trim() !== '' && !Number.isFinite(hours)) { toastError('Invalid duration'); return; }
+      const reason = prompt('Reason (shown to the user):') || '';
+      const res = await Cloud.punish(username, type, reason, hours);
+      if (res.error) { toastError(res.error); return; }
+      toastSuccess((type === 'ban' ? 'Banned' : 'Muted') + ' @' + username + (hours ? ' for ' + hours + 'h' : ' permanently'));
+      modal.querySelector('[data-close]').click();
+      drawUsers();
+    }
+    modal.querySelector('#md-ban').addEventListener('click', () => moderate('ban'));
+    modal.querySelector('#md-mute').addEventListener('click', () => moderate('mute'));
+    const manageBtn = modal.querySelector('#md-manage');
+    if (manageBtn) manageBtn.addEventListener('click', () => punishmentsModal(username));
+    const setpass = modal.querySelector('#md-setpass');
+    if (setpass) setpass.addEventListener('click', async () => {
+      const pw = modal.querySelector('#md-newpass').value;
+      if (!pw) { toastError('Enter a password'); return; }
+      const res = await Cloud.adminSetPassword(username, pw);
+      if (res.error) { toastError(res.error); return; }
+      toastSuccess('Password updated for @' + username);
+    });
+    const forceChatBtn = modal.querySelector('#md-forcechat');
+    if (forceChatBtn) forceChatBtn.addEventListener('click', async () => {
+      if (!(await confirmDialog('Force-open a conversation with @' + username + '?\nTheir screen will be blocked until you end it.'))) return;
+      const res = await Cloud.forceChat(username, '');
+      if (res.error) { toastError(res.error); return; }
+      toastSuccess('Forced conversation open — their site is paused');
+    });
+  }
+
+  async function punishmentsModal(username) {
+    const list = await Cloud.listPunishments(username);
+    if (list.error) { toastError(list.error); return; }
+    const m = openModal(`
+      <h2 class="mb8">Punishments for @${adminEsc(username)}</h2>
+      ${(list || []).length === 0 ? '<div class="empty-state">None on record.</div>' : (list || []).map(pu => `
+        <div class="card mb8" style="padding:8px 12px">
+          <div class="row-between">
+            <div><b>${adminEsc(pu.type)}</b> ${pu.active ? '<span class="badge rare">active</span>' : '<span class="badge">ended</span>'}
+            <span class="tiny muted">${pu.permanent ? 'permanent' : 'until ' + (pu.expires_at ? new Date(pu.expires_at).toLocaleString() : '?')}</span></div>
+            ${pu.active ? `<div class="row" style="gap:4px">
+              <button class="btn ghost tiny" data-convert="${pu.id}" data-to="${pu.type === 'ban' ? 'mute' : 'ban'}">Convert to ${pu.type === 'ban' ? 'mute' : 'ban'}</button>
+              <button class="btn ghost tiny" data-shorten="${pu.id}">Change duration</button>
+              <button class="btn primary tiny" data-pardon="${pu.id}">Pardon</button>
+            </div>` : ''}
+          </div>
+          <div class="tiny muted">${adminEsc(pu.reason || '(no reason)')} · by @${adminEsc(pu.created_by_name || '?')}</div>
+        </div>`).join('')}`);
+    m.querySelectorAll('[data-pardon]').forEach(b => b.addEventListener('click', async () => {
+      const res = await Cloud.pardon(Number(b.dataset.pardon));
+      if (res.error) { toastError(res.error); return; }
+      toastSuccess('Punishment removed');
+      m.querySelectorAll('[data-close]')[0].click();
+      punishmentsModal(username);
+    }));
+    m.querySelectorAll('[data-convert]').forEach(b => b.addEventListener('click', async () => {
+      const res = await Cloud.updatePunishment(Number(b.dataset.convert), b.dataset.to, null);
+      if (res && res.error) { toastError(res.error); return; }
+      toastSuccess('Converted to ' + b.dataset.to);
+      m.querySelectorAll('[data-close]')[0].click();
+      punishmentsModal(username);
+    }));
+    m.querySelectorAll('[data-shorten]').forEach(b => b.addEventListener('click', async () => {
+      const h = prompt('New duration in hours (empty = permanent):');
+      if (h === null) return;
+      const hours = h.trim() === '' ? null : parseInt(h);
+      if (h.trim() !== '' && !Number.isFinite(hours)) { toastError('Invalid'); return; }
+      const res = await Cloud.updatePunishment(Number(b.dataset.shorten), null, hours);
+      if (res && res.error) { toastError(res.error); return; }
+      toastSuccess('Duration updated');
+      m.querySelectorAll('[data-close]')[0].click();
+      punishmentsModal(username);
     }));
   }
 
@@ -391,10 +525,6 @@ CSPages['admin'] = async function (el) {
   function drawGames() {
     const games = D.getGames();
     body.innerHTML = `
-      <div class="card mb16" style="border-color:rgba(242,182,60,.3)">
-        <div class="row"><span style="color:var(--accent)">${icon('shield', 15)}</span>
-        <span class="small">The game catalog is defined in <code class="kbd">js/lib/games.js</code>. Games communicate progress through the CoinSwap bridge (see docs/GAME_INTEGRATION.md).</span></div>
-      </div>
       ${games.map(g => `<div class="card row-between mb8">
         <div><b>${g.name}</b> <span class="badge ${g.status}">${g.status}</span>${g.featured ? ' <span class="badge legendary">featured</span>' : ''}
           <div class="tiny muted">${g.category || ''} · rewards up to ${g.coins || 0} / ${g.xp || 0} XP</div></div>
@@ -550,14 +680,23 @@ CSPages['admin'] = async function (el) {
     const status = drawSubmissions._status || 'pending';
     const { data, error } = await client.rpc('app_list_submissions', { p_status: status });
     if (error) { body.innerHTML = `<div class="empty-state">${adminEsc(error.message)}</div>`; return; }
+    const rewardCfg = await Cloud.getConfig('submission_reward');
+    const reward = rewardCfg || 750;
     body.innerHTML = `
+      <div class="card mb8" style="padding:10px 14px"><div class="row-between">
+        <span class="small">Creator reward for approved games: <b style="color:var(--gold)">${icon('coin', 12)} ${reward}</b></span>
+        <div class="row" style="gap:6px">
+          <input class="input" id="reward-new" type="number" min="0" max="100000" placeholder="New amount" style="max-width:120px">
+          <button class="btn ghost sm" id="reward-save">Change reward</button>
+        </div>
+      </div></div>
       <div class="row mb16" style="gap:8px">
         ${['pending','approved','rejected','dismissed'].map(s => `<button class="btn sm ${s === status ? 'primary' : 'ghost'}" data-sub-status="${s}">${s}</button>`).join('')}
       </div>
       ${(data || []).length === 0 ? '<div class="empty-state">Nothing here.</div>' : (data || []).map(s => `
         <div class="card mb8" style="padding:12px">
           <div class="row-between">
-            <div><b>${adminEsc(s.title)}</b> <span class="tiny muted">by @${adminEsc(s.username)} · ${(s.size_bytes / 1024).toFixed(1)} KB · ${new Date(s.created_at).toLocaleString()}</span></div>
+            <div><b>${adminEsc(s.title)}</b> <span class="badge">${adminEsc(s.kind || 'code')}</span> <span class="tiny muted">by @${adminEsc(s.username)} · ${(s.size_bytes / 1024).toFixed(1)} KB · ${new Date(s.created_at).toLocaleString()}</span></div>
             <span class="badge ${s.status === 'approved' ? 'active' : s.status === 'pending' ? 'rare' : 'epic'}">${s.status}</span>
           </div>
           <p class="small muted" style="margin:.3rem 0">${adminEsc(s.description || '(no description)')}</p>
@@ -565,12 +704,21 @@ CSPages['admin'] = async function (el) {
           <div class="row mt8" style="gap:8px;flex-wrap:wrap">
             ${s.code_len > 0 ? `<button class="btn ghost tiny" data-inspect="${s.id}">Inspect code (${s.code_len} chars)</button>` : ''}
             ${s.status === 'pending' ? `
-              <button class="btn primary tiny" data-review="${s.id}" data-act="approved">Approve (+250 to creator)</button>
+              <button class="btn primary tiny" data-review="${s.id}" data-act="approved">Approve (creator gets ${reward})</button>
               <button class="btn ghost tiny" data-review="${s.id}" data-act="rejected">Reject</button>
               <button class="btn ghost tiny" data-review="${s.id}" data-act="dismissed">Dismiss</button>` : ''}
           </div>
         </div>`).join('')}`;
     body.querySelectorAll('[data-sub-status]').forEach(b => b.addEventListener('click', () => { drawSubmissions._status = b.dataset.subStatus; drawSubmissions(); }));
+    const rewardSave = body.querySelector('#reward-save');
+    if (rewardSave) rewardSave.addEventListener('click', async () => {
+      const v = parseInt(body.querySelector('#reward-new').value);
+      if (!Number.isFinite(v) || v < 0) { toastError('Enter a valid amount'); return; }
+      const res = await Cloud.setConfig('submission_reward', v);
+      if (res && res.error) { toastError(res.error); return; }
+      toastSuccess('Creator reward set to ' + v + ' coins');
+      drawSubmissions();
+    });
     body.querySelectorAll('[data-inspect]').forEach(b => b.addEventListener('click', async () => {
       const { data: code } = await client.rpc('app_get_submission_code', { p_id: Number(b.dataset.inspect) });
       openModal(`<h2>Submission code</h2><pre style="max-height:400px;overflow:auto;white-space:pre-wrap;font-size:.75rem">${adminEsc(code || '(none)')}</pre>`);

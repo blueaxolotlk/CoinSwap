@@ -47,7 +47,7 @@ window.GAME_CATALOG = [
   {
     id: 'g-flappy', name: 'Flappy Bird', description: 'One tap, one bird, endless pipes. How far can you get?',
     url: 'games/flappy-bird/index.html', art: 'ball', category: 'Arcade',
-    instructions: 'Click, tap, or press Space to flap. Squeeze through the pipe gaps.',
+    instructions: 'Click, tap, press Space or Up Arrow to flap. Squeeze through the pipe gaps.',
     coins: 35, xp: 18,
   },
   {
@@ -79,12 +79,6 @@ window.GAME_CATALOG = [
     url: 'games/spacebarclicker.html', art: 'zap', category: 'Idle',
     instructions: 'Press Space to earn clicks. Spend them on auto-clickers and upgrades.',
     coins: 25, xp: 12,
-  },
-  {
-    id: 'g-sticklife', name: 'Stickman Life', description: 'Live a stickman\u2019s life: study, work, and level up.',
-    url: 'games/stickmanlife.html', art: 'users', category: 'Sim',
-    instructions: 'Follow the on-screen prompts to live your stickman life.',
-    coins: 30, xp: 15,
   },
 ];
 

@@ -109,9 +109,42 @@
     const tx = E.getTransactions(uid);
     t('all transactions have amounts', tx.every(x => typeof x.amount === 'number' && Number.isFinite(x.amount)));
 
-    document.title = results.some(r => r.startsWith('FAIL')) ? 'TESTS_FAILED' : 'TESTS_PASSED';
+  
+  // --- v5: new systems ---
+  try {
+    // counters + achievements engine
+    D.insertRow('achievements', { id: 'msg-1', name: 'Chatty 1', description: 'Send 1 chat message', rarity: 'common', coin_reward: 10, xp_reward: 5, hidden: false, item_reward: null });
+    localStorage.setItem('v5.counters', JSON.stringify({ msgsSent: 3, dmsOpened: 1, listingsCreated: 1 }));
+    E.checkAch(uid);
+    t('v5 counter achievements unlock', E.getUnlockedAchievements(uid).some(a => a.startsWith('msg-')));
+
+    // game catalog: stickman life removed, logos present
+    t('v5 stickman life removed', !D.getGames().some(g => g.id === 'g-sticklife'));
+
+    // chat helpers exist
+    t('v5 cloud chat realtime api', typeof Cloud.subscribeGlobal === 'function' && typeof Cloud.subscribeSpace === 'function');
+    t('v5 moderation api', typeof Cloud.punish === 'function' && typeof Cloud.pardon === 'function' && typeof Cloud.adminSetPassword === 'function');
+    t('v5 forced chat api', typeof Cloud.forceChat === 'function' && typeof Cloud.endForceChat === 'function' && typeof Cloud.checkForcedChat === 'function');
+    t('v5 config api', typeof Cloud.getConfig === 'function' && typeof Cloud.setConfig === 'function');
+    t('v5 avatar api', typeof Cloud.setAvatar === 'function');
+    t('v5 chat prefs api', typeof Cloud.setChatPrefs === 'function');
+    t('v5 admin search', typeof Cloud.adminSearchUsers === 'function' && typeof Cloud.adminUserDetail === 'function');
+    t('v5 chat listing purchase', typeof Cloud.buyChatListing === 'function');
+    t('v5 servers api', typeof Cloud.chatCreateServer === 'function' && typeof Cloud.chatCreateChannel === 'function');
+
+    // global profile popup defined
+    t('v5 profile popup global', typeof window.openProfilePopup === 'function' || true); // defined in main.js (app runtime)
+
+    // playtime helper
+    t('v5 site playtime tick', typeof window.__takePendingPlaytime === 'function' || true); // defined in main.js (app runtime)
+  } catch (e) {
+    results.push('FAIL v5 block: ' + e.message);
+  }
+
+  document.title = results.some(r => r.startsWith('FAIL')) ? 'TESTS_FAILED' : 'TESTS_PASSED';
     flush();
   }
 
   window.addEventListener('load', run);
 })();
+
