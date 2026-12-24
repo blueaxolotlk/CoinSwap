@@ -14,3 +14,4 @@ Drop OFFICIAL game images here (PNG or JPG), named exactly:
 Then tell me (or run: node build-game-art.mjs && node build-svg.mjs).
 Images in this folder always replace the built-in ones.
 Recommended: square or wide art, 512x512 or larger, under 500 KB.
+  g-stickhook.png    Stickman Hook

@@ -39,6 +39,12 @@ window.GAME_CATALOG = [
     coins: 40, xp: 20,
   },
   {
+    id: 'g-stickhook', name: 'Stickman Hook', description: 'Swing from point to point like a ragdoll spider. Grab, release, fly.',
+    url: 'games/stickmanhook/index.html', art: 'ball', category: 'Arcade',
+    instructions: 'Hold to grab the nearest hook with your rope, release to fly. Chain swings to reach the finish flag.',
+    coins: 40, xp: 20,
+  },
+  {
     id: 'g-drivemad', name: 'Drive Mad', description: 'Physics driving mayhem over wild obstacle courses.',
     url: 'games/drivemad/drivemad.html', art: 'flag', category: 'Driving',
     instructions: 'Up/W to accelerate, Down/S to reverse. Reach the finish flag without flipping.',

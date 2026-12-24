@@ -15,18 +15,18 @@ const artDir = path.join(root, 'game-art');
 
 // built-in fallbacks (official art already found locally)
 const FALLBACK = {
-  'g-2048':      ['../2048/thumb.png', 'image/png'],
-  'g-cookie':    ['../cookieclicker-gh-pages/img/perfectCookie.png', 'image/png'],
-  'g-doodle':    ['../doodle-jump/doodle.png', 'image/png'],
+  'g-2048':      ['games/2048/thumb.png', 'image/png'],
+  'g-cookie':    ['games/cookieclicker-gh-pages/img/perfectCookie.png', 'image/png'],
+  'g-doodle':    ['games/doodle-jump/doodle.png', 'image/png'],
   'g-drivemad':  [null, 'image/png'],           // only if user provides
-  'g-flappy':    ['../flappy-bird/assets/bird.png', 'image/png'],
-  'g-idlebreak': ['../idle-breakout/assets/thumbnail.png', 'image/png'],
-  'g-ngon':      ['../n-gon/img/n-gonbot.png', 'image/png'],
-  'g-paperio':   ['../paperio2/images/logo.png', 'image/png'],
-  'g-retrobowl': ['../retro-bowl/img/icon.jpg', 'image/jpeg'],
+  'g-flappy':    ['games/flappy-bird/assets/bird.png', 'image/png'],
+  'g-idlebreak': ['games/idle-breakout/assets/thumbnail.png', 'image/png'],
+  'g-ngon':      ['games/n-gon/img/n-gonbot.png', 'image/png'],
+  'g-paperio':   ['games/paperio2/images/logo.png', 'image/png'],
+  'g-retrobowl': ['games/retro-bowl/img/icon.jpg', 'image/jpeg'],
 };
 
-const ids = ['g-2048','g-cookie','g-doodle','g-drivemad','g-flappy','g-idlebreak','g-ngon','g-paperio','g-retrobowl','g-spacebar'];
+const ids = ['g-2048','g-cookie','g-doodle','g-drivemad','g-flappy','g-idlebreak','g-ngon','g-paperio','g-retrobowl','g-spacebar','g-stickhook'];
 let out = `// Official game artwork, embedded as data URLs so it works everywhere
 // (double-click index.html, the SVG build, and the launcher).
 // Regenerate with: node build-game-art.mjs
