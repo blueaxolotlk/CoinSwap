@@ -780,6 +780,7 @@ CSPages['settings'] = async function (el) {
     body.querySelector('#chat-save').addEventListener('click', () => {
       localStorage.setItem('v5.chatClock', body.querySelector('#chat-clock').value);
       localStorage.setItem('v5.chatCompact', body.querySelector('#chat-compact').checked ? '1' : '0');
+      document.documentElement.classList.toggle('chat-compact', body.querySelector('#chat-compact').checked);
       toastSuccess('Chat settings applied');
     });
   }

@@ -207,11 +207,13 @@ CSPages['chat'] = async function (el) {
     // day divider when the date changes
     const prevId = msgOrder[msgOrder.length - 1];
     const prevMsg = prevId ? msgIndex[prevId] : null;
+    const dayKey = 'day:' + new Date(m.ts || m.created_at).toDateString();
     if (!prevMsg || new Date(m.ts || m.created_at).toDateString() !== new Date(prevMsg.ts || prevMsg.created_at).toDateString()) {
-      const dd = dayDivider(m.ts || m.created_at);
-      dd.dataset.day = new Date(m.ts || m.created_at).toDateString();
-      msgNodes.set('day-' + dd.dataset.day + '-' + msgOrder.length, dd);
-      listEl.appendChild(dd);
+      if (!msgNodes.has(dayKey)) {
+        const dd = dayDivider(m.ts || m.created_at);
+        msgNodes.set(dayKey, dd);
+        listEl.appendChild(dd);
+      }
     }
     const node = buildMsgNode(m, mine, isNew, prevMsg);
     msgNodes.set(m.id, node);
@@ -321,6 +323,8 @@ CSPages['chat'] = async function (el) {
     const msgs = cloudMode ? Cloud.cachedMessages() : D.getMessages();
     if (cloudMode) saveCache(msgs.slice(-120));
     if (reset) resetList();
+    // don't yank the user down while they're reading history
+    const nearBottom = listEl.scrollHeight - listEl.scrollTop - listEl.clientHeight < 150;
     const seen = new Set();
     let added = 0;
     for (const m of msgs) {
@@ -334,8 +338,18 @@ CSPages['chat'] = async function (el) {
     }
     // prune nodes whose rows vanished (hard deletes)
     for (const id of [...msgOrder]) if (!seen.has(id)) removeMsg(id);
+    // prune orphaned day dividers (all their messages were deleted)
+    for (const [key, node] of [...msgNodes]) {
+      if (!key.startsWith('day:')) continue;
+      const date = key.slice(4);
+      const stillHas = msgOrder.some(mid => {
+        const m = msgIndex[mid];
+        return m && new Date(m.ts || m.created_at).toDateString() === date;
+      });
+      if (!stillHas) { node.remove(); msgNodes.delete(key); }
+    }
     lastTs = msgs.length ? msgs[msgs.length - 1].ts || msgs[msgs.length - 1].created_at : lastTs;
-    if (added) listEl.scrollTop = listEl.scrollHeight;
+    if (added && (nearBottom || reset)) listEl.scrollTop = listEl.scrollHeight;
     if (!msgOrder.length) listEl.innerHTML = '<div class="empty-state">No messages yet. Be the first to say something.</div>';
   }
 
@@ -439,8 +453,12 @@ CSPages['chat'] = async function (el) {
     const headExtra = el.querySelector('#chat3-head-extra');
     headExtra.innerHTML = (isOwner() && (sp.kind === 'server' || sp.kind === 'channel'))
       ? `<button class="btn ghost tiny" id="add-channel">${icon('plus', 11)} channel</button><button class="btn ghost tiny" id="invite-server">${icon('users', 11)} invite</button>` : '';
+    if (sp.kind === 'dm' || sp.kind === 'group') {
+      headExtra.innerHTML += ` <button class="btn ghost tiny" id="close-conv" title="Close conversation">${icon('x', 11)} Close</button>`;
+    }
     headExtra.querySelector('#add-channel')?.addEventListener('click', () => channelWizard(sp.kind === 'channel' ? sp.parent_id : sp.id));
     headExtra.querySelector('#invite-server')?.addEventListener('click', () => inviteWizard(sp.kind === 'channel' ? sp.parent_id : sp.id));
+    headExtra.querySelector('#close-conv')?.addEventListener('click', () => closeSpace(id));
     const memSpace = sp.kind === 'channel' ? spaces.find(s2 => s2.id === sp.parent_id) : sp;
     if (memSpace && memSpace.members && sp.kind !== 'dm') {
       const memEl = el.querySelector('#chat3-members');
@@ -452,6 +470,7 @@ CSPages['chat'] = async function (el) {
     } else {
       el.querySelector('#chat3-members').style.display = 'none';
     }
+    resetList();
     await drawSpace();
     if (cloudMode) {
       unsub = await Cloud.subscribeSpace(id, () => incrementalSpace());
@@ -467,7 +486,8 @@ CSPages['chat'] = async function (el) {
     let added = 0;
     for (const m of fresh) {
       msgIndex[m.id] = m;
-      if (!msgNodes.has(m.id) && !m.deleted) { appendMsg(m, m.sender === cloudPid, true, true); added++; }
+      const mine = m.sender === cloudPid;
+      if (!msgNodes.has(m.id) && !m.deleted) { appendMsg(m, mine, mine, true); added++; }
       else if (m.deleted) removeMsg(m.id);
     }
     if (fresh.length) { lastTs = fresh[fresh.length - 1].created_at; fetchReactions(); }
@@ -479,6 +499,8 @@ CSPages['chat'] = async function (el) {
     const sp = spaces.find(s => s.id === currentSpace);
     if (!sp) return;
     bootRendered = bootFromCache();
+    const nearBottom = listEl.scrollHeight - listEl.scrollTop - listEl.clientHeight < 150;
+    const before = msgOrder.length;
     const msgs = cloudMode ? await Cloud.chatFetchMsgs(currentSpace) : [];
     if (msgs.length) saveCache(msgs.slice(-120));
     for (const m of msgs) {
@@ -487,7 +509,8 @@ CSPages['chat'] = async function (el) {
     }
     lastTs = msgs.length ? msgs[msgs.length - 1].created_at : null;
     if (!msgOrder.length) listEl.innerHTML = '<div class="empty-state">No messages yet. Say hi.</div>';
-    listEl.scrollTop = listEl.scrollHeight;
+    const added = msgOrder.length - before;
+    if (added && (nearBottom || bootRendered === false)) listEl.scrollTop = listEl.scrollHeight;
   }
 
   // ---------- polling fallback (reconnection safety net) ----------
@@ -655,6 +678,8 @@ CSPages['chat'] = async function (el) {
         const res = await Cloud.sendGlobal(clean(text) || ' ', reply, urls.length ? urls : null);
         if (res.error) { toastError(res.error); removeMsg(tempId); inputEl.value = text; return; }
         removeMsg(tempId);
+        replyTo = null;
+        el.querySelector('#reply-bar').style.display = 'none';
         if (res.row) { msgIndex[res.row.id] = res.row; appendMsg(res.row, true, true); lastTs = res.row.ts || lastTs; }
         fetchReactions();
       })();
@@ -792,11 +817,13 @@ CSPages['chat'] = async function (el) {
     bar.style.display = 'flex';
     el.querySelector('#typing-label').innerHTML = '<span class="typing-dots"><i></i><i></i><i></i></span> ' + (names.length === 1 ? '<b>' + chatEsc(names[0]) + '</b> is typing…' : names.length === 2 ? '<b>' + chatEsc(names[0]) + '</b> and <b>' + chatEsc(names[1]) + '</b> are typing…' : 'Several people are typing…');
   }
-  let unsubTyping = null;
+  let unsubTyping = null, typingInterval = null;
   function startTyping(key) {
     if (!cloudMode) return;
     if (unsubTyping) unsubTyping();
     typingUsers = {};
+    if (typingInterval) clearInterval(typingInterval);
+    typingInterval = setInterval(drawTyping, 1500); // expire stale typers
     Cloud.subscribeTyping(key, (payload) => {
       if (payload.username && payload.username !== (meProfile || {}).username) {
         typingUsers[payload.username] = Date.now();

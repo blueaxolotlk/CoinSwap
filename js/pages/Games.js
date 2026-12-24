@@ -307,7 +307,10 @@ function launch(el, gameId) {
   loadGameIntoFrame(g, frame);
   const startedAt = Date.now();
 
+  let finished = false;
   function finish() {
+    if (finished) return;
+    finished = true;
     clearInterval(timer);
     window.removeEventListener('message', onMessage);
     document.removeEventListener('keydown', exitOnEsc);
