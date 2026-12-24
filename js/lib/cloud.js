@@ -243,12 +243,12 @@ window.Cloud = {
   async fetchFollowing() {
     const sb = await this.sb();
     const pid = await this.profileId();
-    if (!pid) return [];
+    if (!pid) return { rows: [] };
     const { data } = await sb.from('follows').select('target, created_at').eq('follower', pid);
     const targets = (data || []).map(r => r.target);
-    if (!targets.length) return [];
-    const { data: profs } = await sb.from('profiles').select('*').in('id', targets);
-    return profs || [];
+    if (!targets.length) return { rows: [] };
+    const { data: profs } = await sb.from('profiles').select('id, username, display_name, display_mode, role, hide_admin_badge').in('id', targets);
+    return { rows: profs || [] };
   },
 
   // ---------- activity log (client-reported meaningful actions) ----------
@@ -748,5 +748,73 @@ Object.assign(window.Cloud, {
     if (error) return { ok: false, message: error.message };
     if (data && data.coins !== undefined) this._reconcile(data);
     return { ok: true, space_id: data.space_id };
+  },
+});
+
+Object.assign(window.Cloud, {
+  // ---------- staff message deletion ----------
+  async staffDeleteMsg(msgId, isGlobal) {
+    const sb = await this.sb();
+    const { error } = await sb.rpc('app_staff_delete_msg', { p_id: msgId, p_is_global: !!isGlobal });
+    return error ? { error: error.message } : { ok: true };
+  },
+
+  // ---------- account deletion / password change ----------
+  async ownerDeleteUser(username, ownerPassword) {
+    const sb = await this.sb();
+    const { error } = await sb.rpc('app_owner_delete_user', { p_username: username, p_owner_password: ownerPassword });
+    return error ? { error: error.message } : { ok: true };
+  },
+  async deleteSelf(password) {
+    const sb = await this.sb();
+    const { error } = await sb.rpc('app_delete_self', { p_password: password });
+    return error ? { error: error.message } : { ok: true };
+  },
+  async changePassword(currentPw, newPw) {
+    const sb = await this.sb();
+    const { error } = await sb.rpc('app_change_password', { p_current: currentPw, p_new: newPw });
+    return error ? { error: error.message } : { ok: true };
+  },
+
+  // ---------- announcement engagement ----------
+  async voteAnnouncement(id, optionIdx) {
+    const sb = await this.sb();
+    const { data, error } = await sb.rpc('app_vote_announcement', { p_id: id, p_option_idx: optionIdx });
+    return error ? { error: error.message } : data;
+  },
+  async unvoteAnnouncement(id) {
+    const sb = await this.sb();
+    const { error } = await sb.rpc('app_unvote_announcement', { p_id: id });
+    return error ? { error: error.message } : { ok: true };
+  },
+  async pollResults(id) {
+    const sb = await this.sb();
+    const { data, error } = await sb.rpc('app_poll_results', { p_id: id });
+    return error ? { error: error.message } : data;
+  },
+  async commentAnnouncement(id, body) {
+    const sb = await this.sb();
+    const { error } = await sb.rpc('app_comment_announcement', { p_id: id, p_body: body });
+    return error ? { error: error.message } : { ok: true };
+  },
+  async listAnnouncementComments(id) {
+    const sb = await this.sb();
+    const { data, error } = await sb.rpc('app_list_announcement_comments', { p_id: id });
+    return error ? { error: error.message } : (data || []);
+  },
+  async deleteAnnouncementComment(commentId) {
+    const sb = await this.sb();
+    const { error } = await sb.rpc('app_delete_announcement_comment', { p_comment_id: commentId });
+    return error ? { error: error.message } : { ok: true };
+  },
+  async reactAnnouncement(id, emoji) {
+    const sb = await this.sb();
+    const { data, error } = await sb.rpc('app_react_announcement', { p_id: id, p_emoji: emoji });
+    return error ? { error: error.message } : data;
+  },
+  async announcementReactions(id) {
+    const sb = await this.sb();
+    const { data, error } = await sb.rpc('app_announcement_reactions', { p_id: id });
+    return error ? { error: error.message } : data;
   },
 });

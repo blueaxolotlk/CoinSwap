@@ -118,7 +118,7 @@ CSPages['chat'] = async function (el) {
     return { name: idp ? idp.name(p || {}) : (p && p.username) || 'User', role: idp ? idp.roleIcon(p || {}, 12) : '', profile: p };
   }
 
-  function buildMsgNode(m, mine) {
+  function buildMsgNode(m, mine, isNew) {
     const nm = nameOf(m.user_id || m.sender);
     const body = renderMentions(chatEsc(m.text || m.body || ''));
     const edited = m.edited_at ? '<span class="tiny muted">(edited)</span>' : '';
@@ -127,7 +127,7 @@ CSPages['chat'] = async function (el) {
     if (mine || isAdminViewer) acts.push(`<button class="msg-act" data-del="${m.id}" title="Delete">${icon('x', 11)}</button>`);
     const rep = m.reply_body ? `<div class="msg-reply-line">${icon('send', 10)} <b>${chatEsc(m.reply_name || '')}</b>: ${chatEsc(m.reply_body.slice(0, 60))}</div>` : '';
     const div = document.createElement('div');
-    div.className = 'chat-msg' + (mine ? ' mine' : '');
+    div.className = 'chat-msg' + (mine ? ' mine' : '') + (isNew ? ' msg-new' : '');
     div.dataset.msg = m.id;
     div.innerHTML = `${avatarHtml(nm.profile, 30)}
       <div class="msg-main">
@@ -138,15 +138,30 @@ CSPages['chat'] = async function (el) {
     return div;
   }
 
-  function appendMsg(m, mine, scroll) {
+  function appendMsg(m, mine, scroll, isNew) {
     if (msgNodes.has(m.id)) return; // dedupe: keeps existing nodes stable
-    const node = buildMsgNode(m, mine);
+    const node = buildMsgNode(m, mine, isNew);
     msgNodes.set(m.id, node);
     msgOrder.push(m.id);
     const emptyEl = listEl.querySelector('.empty-state');
     if (emptyEl) emptyEl.remove();
     listEl.appendChild(node);
     if (scroll) listEl.scrollTop = listEl.scrollHeight;
+    if (isNew) setTimeout(() => node.classList.remove('msg-new'), 450);
+  }
+
+  // ---------- local history cache: messages render instantly on open ----------
+  function cacheKey() {
+    return currentSpace === 'global' ? 'v5.chat.global' : 'v5.chat.space.' + currentSpace;
+  }
+  function saveCache(msgs) {
+    try {
+      const clean = msgs.filter(m => m && m.id && !String(m.id).startsWith('tmp-')).slice(-120);
+      localStorage.setItem(cacheKey(), JSON.stringify(clean));
+    } catch (e) {}
+  }
+  function loadCache() {
+    try { return JSON.parse(localStorage.getItem(cacheKey()) || '[]'); } catch (e) { return []; }
   }
 
   function removeMsg(id) {
@@ -173,9 +188,13 @@ CSPages['chat'] = async function (el) {
 
   let msgIndex = {};
 
+  // wire the static Global button once (dynamic spaces get wired in loadSpaces)
+  el.querySelector('#sp-global').addEventListener('click', () => selectSpace('global'));
+
   // ---------- global chat ----------
   function drawGlobal(reset) {
     const msgs = cloudMode ? Cloud.cachedMessages() : D.getMessages();
+    if (cloudMode) saveCache(msgs.slice(-120));
     if (reset) resetList();
     const seen = new Set();
     let added = 0;
@@ -184,7 +203,7 @@ CSPages['chat'] = async function (el) {
       seen.add(m.id);
       msgIndex[m.id] = m;
       if (!msgNodes.has(m.id)) {
-        appendMsg(m, cloudMode ? (m.user_id === cloudPid) : (m.user_id === session.id), false);
+        appendMsg(m, cloudMode ? (m.user_id === cloudPid) : (m.user_id === session.id), false, true);
         added++;
       }
     }
@@ -193,6 +212,19 @@ CSPages['chat'] = async function (el) {
     lastTs = msgs.length ? msgs[msgs.length - 1].ts || msgs[msgs.length - 1].created_at : lastTs;
     if (added) listEl.scrollTop = listEl.scrollHeight;
     if (!msgOrder.length) listEl.innerHTML = '<div class="empty-state">No messages yet. Be the first to say something.</div>';
+  }
+
+  function bootFromCache() {
+    // render the locally cached history instantly — the network only ADDS
+    // genuinely new messages on top (no “everything appears 3s later”)
+    const cached = loadCache();
+    if (!cached.length) return false;
+    for (const m of cached) {
+      msgIndex[m.id] = m;
+      appendMsg(m, cloudMode ? (m.user_id === cloudPid || m.sender === cloudPid) : (m.user_id === session.id), false);
+    }
+    listEl.scrollTop = listEl.scrollHeight;
+    return true;
   }
 
   // ---------- spaces (servers/channels/dms/groups) ----------
@@ -225,7 +257,9 @@ CSPages['chat'] = async function (el) {
         chans.map(c => `<button class="chat3-space chat3-channel" data-space="${c.id}">${icon('chat', 12)}<span>${chatEsc(c.title || 'channel')}</span></button>`).join('');
     }).join('');
     sList.innerHTML = serverBlocks;
+    // wire only the dynamic space buttons (Global keeps its own single handler)
     el.querySelectorAll('.chat3-space[data-space]').forEach(b => {
+      if (b.id === 'sp-global') return;
       b.addEventListener('click', () => selectSpace(b.dataset.space));
     });
   }
@@ -291,21 +325,23 @@ CSPages['chat'] = async function (el) {
     let added = 0;
     for (const m of fresh) {
       msgIndex[m.id] = m;
-      if (!msgNodes.has(m.id) && !m.deleted) { appendMsg(m, m.sender === cloudPid, true); added++; }
+      if (!msgNodes.has(m.id) && !m.deleted) { appendMsg(m, m.sender === cloudPid, true, true); added++; }
       else if (m.deleted) removeMsg(m.id);
     }
     if (fresh.length) lastTs = fresh[fresh.length - 1].created_at;
   }
 
+  let bootRendered = false;
   async function drawSpace() {
     if (currentSpace === 'global') { drawGlobal(true); return; }
     const sp = spaces.find(s => s.id === currentSpace);
     if (!sp) return;
+    bootRendered = bootFromCache();
     const msgs = cloudMode ? await Cloud.chatFetchMsgs(currentSpace) : [];
-    resetList();
+    if (msgs.length) saveCache(msgs.slice(-120));
     for (const m of msgs) {
       msgIndex[m.id] = m;
-      if (!m.deleted) appendMsg(m, m.sender === cloudPid, false);
+      if (!m.deleted) appendMsg(m, m.sender === cloudPid, false, !msgNodes.has(m.id) && !bootRendered);
     }
     lastTs = msgs.length ? msgs[msgs.length - 1].created_at : null;
     if (!msgOrder.length) listEl.innerHTML = '<div class="empty-state">No messages yet. Say hi.</div>';
@@ -383,8 +419,12 @@ CSPages['chat'] = async function (el) {
   async function deleteMsg(id) {
     if (!(await confirmDialog('Delete this message? This is logged.'))) return;
     const isGlobal = currentSpace === 'global';
-    const res = cloudMode ? await Cloud.chatDeleteHard(id, isGlobal) : { ok: true };
-    if (res.error) { toastError(res.error); return; }
+    let res = cloudMode ? await Cloud.chatDeleteHard(id, isGlobal) : { ok: true };
+    if (res.error) {
+      // staff fallback: hard delete someone else's message via the staff RPC
+      res = await Cloud.staffDeleteMsg(id, isGlobal);
+      if (res.error) { toastError(res.error); return; }
+    }
     if (!cloudMode && !isGlobal) await Cloud.chatDelete(id);
     removeMsg(id); // vanish everywhere — no placeholder
     if (!cloudMode && isGlobal) {

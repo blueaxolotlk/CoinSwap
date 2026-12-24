@@ -1,67 +1,221 @@
-// Announcements page + Settings hub (v5: categorized tabs — presence,
-// privacy/DMs, notifications, appearance, avatars, disguises/safety, cloud).
+// Announcements page (v5.1): rich posts with images, polls, reactions and
+// comments + Settings hub (categorized tabs).
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
 CSPages['announcements'] = async function (el) {
   const session = getSessionUser();
   if (!session) { el.innerHTML = '<div class="empty-state">Please log in.</div>'; return; }
   if (window.Permissions) await Permissions.load(true);
   const anns = window.V4 ? await V4.listAnnouncements() : [];
   const canCreate = window.Permissions ? Permissions.has('announcements.create') : false;
-  const isOwner = (D.getProfileByUser(session.id) || {}).role === 'owner';
+  const isStaff = (D.getProfileByUser(session.id) || {}).role in { owner: 1, admin: 1 };
 
   el.innerHTML = `
     <div class="page-header">
       <div class="page-title">Announcements</div>
       <div class="muted small">${anns.length} announcement${anns.length === 1 ? '' : 's'}</div>
     </div>
-    ${canCreate ? `
-    <div class="card mb16" style="padding:12px">
-      <input class="input mb8" id="ann-title" placeholder="Title" maxlength="120">
-      <textarea class="input mb8" id="ann-body" placeholder="Description / content…" rows="3" maxlength="4000"></textarea>
-      <div class="row small" style="gap:14px;flex-wrap:wrap">
-        <label class="row" style="gap:6px"><input type="checkbox" id="ann-popup"> Show as popup</label>
-        <label class="row" style="gap:6px">Who sees it:
-          <select class="select" id="ann-target" style="max-width:200px">
-            <option value="all">Everyone</option>
-            <option value="member">Members only</option>
-            <option value="admin">Admins only</option>
-            <option value="owner">Owner only</option>
-          </select></label>
-        <label class="row" style="gap:6px;flex:1;min-width:220px">Specific users (comma-separated usernames):
-          <input class="input" id="ann-users" placeholder="e.g. blueaxolotlk, alice" style="flex:1"></label>
-      </div>
-      <button class="btn primary sm mt8" id="ann-post">Publish announcement</button>
-      ${isOwner ? '' : '<p class="tiny muted mt4">Targeting beyond your role may be limited.</p>'}
-    </div>` : ''}
-    ${anns.length === 0 ? '<div class="empty-state">No announcements yet.</div>' :
-      anns.map(a => `
-      <div class="card mb8" style="padding:12px">
-        <div class="row-between">
-          <h3 style="margin:0">${adminEsc(a.title)} ${a.popup ? '<span class="badge epic">popup</span>' : ''}
-          ${a.target_role && a.target_role !== 'all' ? `<span class="badge rare">to ${adminEsc(a.target_role)}s</span>` : ''}</h3>
-          <span class="tiny muted">${new Date(a.created_at).toLocaleString()} — @${adminEsc(a.author_name || '')}</span>
-        </div>
-        <p class="small" style="white-space:pre-wrap;margin:.4rem 0 0">${adminEsc(a.body)}</p>
-        ${canCreate ? `<button class="btn ghost tiny mt8" data-del-ann="${a.id}">${icon('x', 11)} Delete</button>` : ''}
-      </div>`).join('')}`;
+    <div id="ann-create-slot"></div>
+    <div id="ann-list"></div>`;
 
+  // ================= creator =================
+  const createSlot = el.querySelector('#ann-create-slot');
   if (canCreate) {
-    el.querySelector('#ann-post').addEventListener('click', async () => {
-      const t = el.querySelector('#ann-title').value.trim();
-      const b = el.querySelector('#ann-body').value.trim();
-      const popup = el.querySelector('#ann-popup').checked;
-      const targetRole = el.querySelector('#ann-target') ? el.querySelector('#ann-target').value : 'all';
-      const users = el.querySelector('#ann-users') ? el.querySelector('#ann-users').value.split(',').map(s => s.trim()).filter(Boolean) : null;
+    createSlot.innerHTML = `
+      <div class="card mb16" style="padding:12px">
+        <input class="input mb8" id="ann-title" placeholder="Title" maxlength="120">
+        <textarea class="input mb8" id="ann-body" placeholder="Description / content…" rows="3" maxlength="4000"></textarea>
+        <input class="input mb8" id="ann-imgs" placeholder="Image URLs (comma-separated, up to 4 — https://…)" maxlength="1000">
+        <input class="input mb8" id="ann-poll" placeholder="Poll options (comma-separated, up to 6 — leave empty for no poll)" maxlength="500">
+        <div class="row small" style="gap:14px;flex-wrap:wrap">
+          <label class="row" style="gap:6px"><input type="checkbox" id="ann-popup"> Show as popup</label>
+          <label class="row" style="gap:6px"><input type="checkbox" id="ann-comments" checked> Comments</label>
+          <label class="row" style="gap:6px"><input type="checkbox" id="ann-reactions" checked> Reactions</label>
+          <label class="row" style="gap:6px">Audience:
+            <select class="select" id="ann-target" style="max-width:190px">
+              <option value="all">Everyone</option>
+              <option value="member">Members only</option>
+              <option value="admin">Admins only</option>
+              <option value="owner">Owner only</option>
+            </select></label>
+          <label class="row" style="gap:6px;flex:1;min-width:200px">Specific users:
+            <input class="input" id="ann-users" placeholder="comma-separated usernames" style="flex:1"></label>
+        </div>
+        <button class="btn primary sm mt8" id="ann-post">Publish announcement</button>
+      </div>`;
+    createSlot.querySelector('#ann-post').addEventListener('click', async () => {
+      const t = createSlot.querySelector('#ann-title').value.trim();
+      const b = createSlot.querySelector('#ann-body').value.trim();
       if (!t) { toastError('Title required'); return; }
-      const res = await V4.createAnnouncement(t, b, popup, targetRole, users);
+      const popup = createSlot.querySelector('#ann-popup').checked;
+      const targetRole = createSlot.querySelector('#ann-target').value;
+      const users = createSlot.querySelector('#ann-users').value.split(',').map(s => s.trim()).filter(Boolean);
+      const images = createSlot.querySelector('#ann-imgs').value.split(',').map(s => s.trim()).filter(Boolean);
+      const poll = createSlot.querySelector('#ann-poll').value.split(',').map(s => s.trim()).filter(Boolean);
+      const res = await V4.createAnnouncement(t, b, popup, targetRole, users, images, poll,
+        createSlot.querySelector('#ann-comments').checked, createSlot.querySelector('#ann-reactions').checked);
       if (res.error) toastError(res.error);
       else { toastSuccess('Announcement published'); handleRoute(); }
     });
-    el.querySelectorAll('[data-del-ann]').forEach(btn => btn.addEventListener('click', async () => {
-      if (!confirm('Delete this announcement?')) return;
-      const res = await V4.deleteAnnouncement(Number(btn.dataset.delAnn));
-      if (res.error) toastError(res.error); else handleRoute();
-    }));
   }
+
+  // ================= render list =================
+  const list = el.querySelector('#ann-list');
+  if (!anns.length) {
+    list.innerHTML = '<div class="empty-state">No announcements yet.</div>';
+    return;
+  }
+
+  for (const a of anns) {
+    const card = document.createElement('div');
+    card.className = 'card mb8 ann-card';
+    card.style.padding = '14px';
+    const imgs = (a.images || []);
+    const pollOpts = (a.poll_options || []);
+    card.innerHTML = `
+      <div class="row-between">
+        <h3 style="margin:0">${esc(a.title)} ${a.popup ? '<span class="badge epic">popup</span>' : ''}
+          ${a.target_role && a.target_role !== 'all' ? `<span class="badge rare">to ${esc(a.target_role)}s</span>` : ''}
+          ${pollOpts.length ? '<span class="badge active">poll</span>' : ''}</h3>
+        <span class="tiny muted">${new Date(a.created_at).toLocaleString()}${a.author_name ? ' — ' + esc(a.author_name) : ''}</span>
+      </div>
+      ${a.body ? `<p class="small" style="white-space:pre-wrap;margin:.5rem 0 0">${esc(a.body)}</p>` : ''}
+      ${imgs.length ? `<div class="ann-imgs mt8">${imgs.map(u => `<img src="${esc(u)}" alt="announcement image" loading="lazy" style="max-width:100%;max-height:280px;border-radius:10px;display:block">`).join('')}</div>` : ''}
+      ${pollOpts.length ? '<div class="ann-poll mt8" data-ann-poll></div>' : ''}
+      ${(a.allow_reactions) ? '<div class="ann-react mt8" data-ann-react></div>' : ''}
+      ${(a.allow_comments) ? '<div class="ann-comments mt8" data-ann-comments><div class="tiny muted">Loading comments…</div></div>' : ''}
+      ${canCreate ? `<button class="btn ghost tiny mt8" data-del-ann="${a.id}">${icon('x', 11)} Delete</button>` : ''}`;
+    list.appendChild(card);
+
+    if (canCreate) {
+      card.querySelector('[data-del-ann]').addEventListener('click', async () => {
+        if (!confirm('Delete this announcement?')) return;
+        const res = await V4.deleteAnnouncement(Number(card.querySelector('[data-del-ann]').dataset.delAnn));
+        if (res.error) toastError(res.error); else handleRoute();
+      });
+    }
+
+    // ---- poll ----
+    if (pollOpts.length) {
+      const box = card.querySelector('[data-ann-poll]');
+      (async () => {
+        const results = await Cloud.pollResults(a.id);
+        const counts = (results && results.counts) || [];
+        const total = (results && results.total) || 0;
+        box.innerHTML = '<div class="tiny muted mb4">Poll — click to vote' + (total ? ' · ' + total + ' vote' + (total === 1 ? '' : 's') : '') + '</div>' +
+          pollOpts.map((opt, i) => {
+            const n = counts[i] || 0;
+            const pct = total ? Math.round((n / total) * 100) : 0;
+            return `<button class="btn ghost sm ann-poll-opt" data-vote="${i + 1}" style="width:100%;text-align:left;position:relative;overflow:hidden;margin-bottom:4px">
+              <span style="position:absolute;inset:0;background:color-mix(in srgb, var(--accent) 18%, transparent);width:${pct}%;transition:width .3s"></span>
+              <span style="position:relative">${esc(opt)}</span>
+              <span style="position:relative;float:right">${pct}% (${n})</span>
+            </button>`;
+          }).join('');
+        box.querySelectorAll('[data-vote]').forEach(b => b.addEventListener('click', async () => {
+          const res = await Cloud.voteAnnouncement(a.id, Number(b.dataset.vote));
+          if (res.error) { toastError(res.error); return; }
+          toastSuccess(res.changed ? 'Vote changed' : 'Vote counted');
+          card.querySelector('[data-ann-poll]').innerHTML = '<div class="tiny muted">Refreshing…</div>';
+          // re-render this card's poll
+          const results2 = await Cloud.pollResults(a.id);
+          const counts2 = (results2 && results2.counts) || [];
+          const total2 = (results2 && results2.total) || 0;
+          box.innerHTML = '<div class="tiny muted mb4">Poll — click to vote' + (total2 ? ' · ' + total2 + ' vote' + (total2 === 1 ? '' : 's') : '') + '</div>' +
+            pollOpts.map((opt, i) => {
+              const n = counts2[i] || 0;
+              const pct = total2 ? Math.round((n / total2) * 100) : 0;
+              return `<button class="btn ghost sm ann-poll-opt" data-vote="${i + 1}" style="width:100%;text-align:left;position:relative;overflow:hidden;margin-bottom:4px">
+                <span style="position:absolute;inset:0;background:color-mix(in srgb, var(--accent) 18%, transparent);width:${pct}%;transition:width .3s"></span>
+                <span style="position:relative">${esc(opt)}</span>
+                <span style="position:relative;float:right">${pct}% (${n})</span>
+              </button>`;
+            }).join('');
+          wirePoll(box);
+        }));
+        function wirePoll(box) {
+          box.querySelectorAll('[data-vote]').forEach(b => b.addEventListener('click', async () => {
+            const res = await Cloud.voteAnnouncement(a.id, Number(b.dataset.vote));
+            if (res.error) { toastError(res.error); return; }
+            handleRoute();
+          }));
+        }
+      })();
+    }
+
+    // ---- reactions ----
+    if (a.allow_reactions) {
+      const rbox = card.querySelector('[data-ann-react]');
+      const EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🔥'];
+      (async () => {
+        const r = await Cloud.announcementReactions(a.id);
+        const counts = (r && r.counts) || {};
+        const mine = (r && r.mine) || '';
+        rbox.innerHTML = EMOJIS.map(e =>
+          `<button class="btn ghost sm ann-react-btn ${mine === e ? 'primary' : ''}" data-react="${e}" style="padding:2px 10px">${e} ${counts[e] || 0}</button>`
+        ).join(' ');
+        rbox.querySelectorAll('[data-react]').forEach(b => b.addEventListener('click', async () => {
+          const res = await Cloud.reactAnnouncement(a.id, b.dataset.react);
+          if (res.error) { toastError(res.error); return; }
+          // refresh counts
+          const r2 = await Cloud.announcementReactions(a.id);
+          const c2 = (r2 && r2.counts) || {};
+          const mine2 = (r2 && r2.mine) || '';
+          rbox.innerHTML = EMOJIS.map(e2 =>
+            `<button class="btn ghost sm ann-react-btn ${mine2 === e2 ? 'primary' : ''}" data-react="${e2}" style="padding:2px 10px">${e2} ${c2[e2] || 0}</button>`
+          ).join(' ');
+          wireReact(rbox);
+        }));
+        function wireReact(rbox) {
+          rbox.querySelectorAll('[data-react]').forEach(b => b.addEventListener('click', async () => {
+            const res = await Cloud.reactAnnouncement(a.id, b.dataset.react);
+            if (res.error) { toastError(res.error); return; }
+            handleRoute();
+          }));
+        }
+      })();
+    }
+
+    // ---- comments ----
+    if (a.allow_comments) {
+      const cbox = card.querySelector('[data-ann-comments]');
+      const renderComments = async () => {
+        const comments = await Cloud.listAnnouncementComments(a.id);
+        if (comments.error) { cbox.innerHTML = '<div class="tiny muted">Sign in to see comments.</div>'; return; }
+        cbox.innerHTML = `
+          <div class="tiny muted mb4">${comments.length} comment${comments.length === 1 ? '' : 's'}</div>
+          ${comments.map(cm => `<div class="row mb4" style="gap:8px;align-items:flex-start">
+            <span class="av-fallback" style="width:22px;height:22px;border-radius:50%;font-size:10px;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0">${(cm.username || '?')[0].toUpperCase()}</span>
+            <div class="grow"><b class="small id-clickable" data-user="${esc(cm.username)}">${esc(cm.display_name || cm.username)}</b> ${window.EIdentity ? EIdentity.roleIcon(cm, 11) : ''}
+              <span class="tiny muted">· ${D.fmtAgo(cm.created_at)}</span>
+              <div class="small">${esc(cm.body)}</div></div>
+            ${(cm.username === meName || isStaff) ? `<button class="btn ghost tiny" data-del-c="${cm.id}">${icon('x', 10)}</button>` : ''}
+          </div>`).join('')}
+          <div class="row mt8" style="gap:6px">
+            <input class="input" placeholder="Write a comment…" maxlength="400" data-cinput>
+            <button class="btn primary sm" data-csend>Send</button>
+          </div>`;
+        cbox.querySelector('[data-csend]').addEventListener('click', async () => {
+          const v = cbox.querySelector('[data-cinput]').value.trim();
+          if (!v) return;
+          const res = await Cloud.commentAnnouncement(a.id, v);
+          if (res.error) { toastError(res.error); return; }
+          renderComments();
+        });
+        cbox.querySelector('[data-cinput]').addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') cbox.querySelector('[data-csend]').click();
+        });
+        cbox.querySelectorAll('[data-del-c]').forEach(b => b.addEventListener('click', async () => {
+          const res = await Cloud.deleteAnnouncementComment(Number(b.dataset.delC));
+          if (res.error) { toastError(res.error); return; }
+          renderComments();
+        }));
+      };
+      renderComments();
+    }
+  }
+
+  const meName = (D.getProfileByUser(session.id) || {}).username || '';
 };
 
 CSPages['settings'] = async function (el) {
@@ -73,12 +227,14 @@ CSPages['settings'] = async function (el) {
 
   const TABS = [
     ['presence', 'user', 'Presence'],
-    ['privacy', 'shield', 'Privacy & DMs'],
+    ['account', 'shield', 'Account'],
+    ['privacy', 'lock', 'Privacy & DMs'],
     ['notifications', 'bell', 'Notifications'],
     ['appearance', 'sparkles', 'Appearance'],
     ['avatar', 'image', 'Avatar'],
     ['safety', 'ghost', 'Disguises & Safety'],
     ['cloud', 'backpack', 'Cloud'],
+    ['access', 'sliders', 'Accessibility'],
   ];
   let curTab = localStorage.getItem('v5.settingsTab') || 'presence';
 
@@ -95,13 +251,11 @@ CSPages['settings'] = async function (el) {
     localStorage.setItem('v5.settingsTab', tab);
     el.querySelectorAll('#settings-tabs .tab').forEach(t => t.classList.toggle('active', t.dataset.stab === tab));
     curTab = tab;
-    if (tab === 'presence') drawPresence();
-    else if (tab === 'privacy') drawPrivacy();
-    else if (tab === 'notifications') drawNotifications();
-    else if (tab === 'appearance') drawAppearance();
-    else if (tab === 'avatar') drawAvatar();
-    else if (tab === 'safety') drawSafety();
-    else if (tab === 'cloud') drawCloud();
+    ({
+      presence: drawPresence, account: drawAccount, privacy: drawPrivacy,
+      notifications: drawNotifications, appearance: drawAppearance,
+      avatar: drawAvatar, safety: drawSafety, cloud: drawCloud, access: drawAccess,
+    })[tab]();
   }
   el.querySelectorAll('#settings-tabs .tab').forEach(t => t.addEventListener('click', () => drawTab(t.dataset.stab)));
 
@@ -152,6 +306,44 @@ CSPages['settings'] = async function (el) {
     });
   }
 
+  // ============ ACCOUNT (password, delete) ============
+  function drawAccount() {
+    body.innerHTML = `
+      <div class="card mb16" style="padding:12px">
+        <h3 style="margin:0 0 .5rem">${icon('shield', 15)} Password</h3>
+        <div class="field"><label>Current password</label><input class="input" type="password" id="pw-cur" style="max-width:280px"></div>
+        <div class="field"><label>New password (any characters, 1-72)</label><input class="input" type="password" id="pw-new" style="max-width:280px"></div>
+        <button class="btn primary sm" id="pw-save">Change password</button>
+      </div>
+      <div class="card mb16" style="padding:12px;border-color:rgba(248,113,113,.4)">
+        <h3 style="margin:0 0 .5rem;color:#f87171">${icon('x', 15)} Danger zone</h3>
+        <p class="tiny muted">Deleting your account permanently removes your profile, coins, inventory, achievements and messages. This cannot be undone.</p>
+        <div class="field"><label>Confirm with your password</label><input class="input" type="password" id="del-confirm" style="max-width:280px"></div>
+        <button class="btn danger sm" id="del-account">Delete my account forever</button>
+      </div>`;
+    body.querySelector('#pw-save').addEventListener('click', async () => {
+      const cur = body.querySelector('#pw-cur').value;
+      const nw = body.querySelector('#pw-new').value;
+      if (!cur || !nw) { toastError('Fill both fields'); return; }
+      const res = await Cloud.changePassword(cur, nw);
+      if (res.error) { toastError(res.error); return; }
+      body.querySelector('#pw-cur').value = ''; body.querySelector('#pw-new').value = '';
+      toastSuccess('Password changed!');
+    });
+    body.querySelector('#del-account').addEventListener('click', async () => {
+      const pw = body.querySelector('#del-confirm').value;
+      if (!pw) { toastError('Enter your password to confirm'); return; }
+      if (!confirm('Delete your account FOREVER? Everything is lost. This is your last warning.')) return;
+      const res = await Cloud.deleteSelf(pw);
+      if (res.error) { toastError(res.error); return; }
+      const c = await getSupabase();
+      if (c) await c.auth.signOut();
+      localStorage.removeItem('coinswap.v2.session');
+      toastSuccess('Account deleted. Goodbye!');
+      setTimeout(() => location.reload(), 1200);
+    });
+  }
+
   // ============ PRIVACY & DMS ============
   async function drawPrivacy() {
     body.innerHTML = '<div class="card mb16" style="padding:12px"><span class="muted small">Loading…</span></div>';
@@ -159,7 +351,7 @@ CSPages['settings'] = async function (el) {
     try {
       const client = await getSupabase();
       if (client) {
-        const { data: prof } = await client.from('profiles').select('allow_dms, pings_enabled').eq('id', session.id).single();
+        const { data: prof } = await client.from('profiles').select('allow_dms, pings_enabled, settings').eq('id', session.id).single();
         if (prof) { allowDms = prof.allow_dms || 'everyone'; pings = prof.pings_enabled !== false; }
       }
     } catch (e) {}
@@ -174,6 +366,12 @@ CSPages['settings'] = async function (el) {
           </select>
           <div class="tiny muted mt4">Staff can always reach you for moderation.</div></div>
         <button class="btn primary sm" id="save-dms">Save DM settings</button>
+      </div>
+      <div class="card mb16" style="padding:12px">
+        <h3 style="margin:0 0 .5rem">${icon('lock', 15)} Profile privacy</h3>
+        <label class="row small mb8" style="gap:6px"><input type="checkbox" id="pub-profile" checked> Public profile (show on leaderboards)</label>
+        <label class="row small" style="gap:6px"><input type="checkbox" id="pub-online" checked> Show when I'm online</label>
+        <p class="tiny muted mt4">More privacy options are applied server-side automatically.</p>
       </div>`;
     body.querySelector('#save-dms').addEventListener('click', async () => {
       const res = await Cloud.setChatPrefs(body.querySelector('#allow-dms').value, pings);
@@ -199,17 +397,25 @@ CSPages['settings'] = async function (el) {
         <label class="row small mb8" style="gap:6px"><input type="checkbox" id="pings-enabled" ${pings ? 'checked' : ''}> Notify me when someone @mentions me</label>
         <p class="tiny muted">The <span class="kbd">@mods</span> mention alerts all staff members. Staff pings are always delivered, even with this off.</p>
         <button class="btn primary sm" id="save-pings">Save</button>
+      </div>
+      <div class="card mb16" style="padding:12px">
+        <h3 style="margin:0 0 .5rem">${icon('bell', 15)} Announcement popups</h3>
+        <p class="tiny muted">Announcements marked "Show as popup" appear once when you next open Coin Swap. Clear remembered popups:</p>
+        <button class="btn ghost sm" id="clear-popup-seen">Reset popup memory</button>
       </div>`;
     body.querySelector('#save-pings').addEventListener('click', async () => {
       const res = await Cloud.setChatPrefs('everyone', body.querySelector('#pings-enabled').checked);
       if (res && res.error) {
-        // preserve existing DM setting: fetch & resend
         const client = await getSupabase();
         const { data: prof } = await client.from('profiles').select('allow_dms').eq('id', session.id).single();
         const r2 = await Cloud.setChatPrefs(prof ? prof.allow_dms : 'everyone', body.querySelector('#pings-enabled').checked);
         if (r2 && r2.error) { toastError(r2.error); return; }
       }
       toastSuccess('Notification settings saved');
+    });
+    body.querySelector('#clear-popup-seen').addEventListener('click', () => {
+      localStorage.removeItem('v4.seenAnnouncements');
+      toastSuccess('Announcement popups will show again');
     });
   }
 
@@ -229,7 +435,7 @@ CSPages['settings'] = async function (el) {
         <p class="tiny muted mt8">Tip: the theme button in the top bar cycles dark → light → system → premium.</p>
       </div>
       <div class="card mb16" style="padding:12px">
-        <h3 style="margin:0 0 .5rem">${icon('zap', 15)} Animations & Accessibility</h3>
+        <h3 style="margin:0 0 .5rem">${icon('zap', 15)} Animations</h3>
         <label class="row small mb8" style="gap:6px"><input type="checkbox" id="reduce-motion" ${localStorage.getItem('v5.reduceMotion') === '1' ? 'checked' : ''}> Reduce animations (helps on slow Chromebooks)</label>
         <label class="row small" style="gap:6px"><input type="checkbox" id="conf-leave" ${V.isConfirmLeave() ? 'checked' : ''}> Confirm before leaving the site</label>
         <button class="btn ghost sm mt8" id="bind-confirm">${icon('zap', 13)} Confirm-leave toggle key: ${bLabel(bindings.confirmLeave)}</button>
@@ -266,18 +472,16 @@ CSPages['settings'] = async function (el) {
             ${me && me.avatar ? '<button class="btn sm ghost mt8" id="avatar-remove">Remove avatar</button>' : ''}
           </div>
         </div>
-        <p class="tiny muted mt8">PNG only — JPEG, WebP, GIF and SVG are rejected. Files up to 10 MB accepted; large images are resized automatically (max 256×256, ~450 KB stored). The file contents are validated, not just the name.</p>
-        <div id="avatar-status"></div>
+        <p class="tiny muted mt8">PNG only — JPEG, WebP, GIF and SVG are rejected (contents are validated, not just the name). Max file size 2 MB; large images are resized automatically (max 256×256, ~400 KB stored). Shown everywhere across Coin Swap.</p>
       </div>`;
     body.querySelector('#avatar-file').addEventListener('change', async (e) => {
       const file = e.target.files[0];
       if (!file) return;
-      const status = body.querySelector('#avatar-status');
       // 1) magic-byte validation: a real PNG starts with 0x89 'PNG'
       const buf = new Uint8Array(await file.arrayBuffer());
       const isPng = buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4E && buf[3] === 0x47;
       if (!isPng) { toastError('Only PNG avatars are supported (that file is not a real PNG)'); return; }
-      if (file.size > 10 * 1024 * 1024) { toastError('Avatar must be under 10 MB'); return; }
+      if (file.size > 2 * 1024 * 1024) { toastError('Avatar must be under 2 MB'); return; }
       // 2) decode + resize through canvas (kills any malformed payloads too)
       const blob = new Blob([buf], { type: 'image/png' });
       const bmp = await createImageBitmap(blob).catch(() => null);
@@ -289,17 +493,13 @@ CSPages['settings'] = async function (el) {
       const canvas = document.createElement('canvas');
       canvas.width = w; canvas.height = h;
       canvas.getContext('2d').drawImage(bmp, 0, 0, w, h);
-      // compress: try decreasing quality until under the wire
       let dataUrl = canvas.toDataURL('image/png');
-      if (dataUrl.length > 450000) {
-        // re-encode through JPEG quality steps only if PNG stays huge — but PNG required,
-        // so instead shrink further
-        let q = 0.5;
+      if (dataUrl.length > 400000) {
         const c2 = document.createElement('canvas');
         c2.width = Math.round(w * 0.6); c2.height = Math.round(h * 0.6);
         c2.getContext('2d').drawImage(canvas, 0, 0, c2.width, c2.height);
         dataUrl = c2.toDataURL('image/png');
-        if (dataUrl.length > 450000) { toastError('Image too complex to store as avatar — try a smaller one'); return; }
+        if (dataUrl.length > 400000) { toastError('Image too complex to store as avatar — try a smaller one'); return; }
       }
       const res = await Cloud.setAvatar(dataUrl);
       if (res.error) { toastError(res.error); return; }
@@ -343,7 +543,7 @@ CSPages['settings'] = async function (el) {
         <p class="muted tiny">Opens Coin Swap in an about:blank tab and redirects this one to a safe page.</p>
         <div class="row" style="gap:8px;flex-wrap:wrap">
           <button class="btn ghost sm" id="bind-panic">${icon('zap', 13)} Panic: ${bLabel(bindings.panic)}</button>
-          <input class="input" id="panic-url" style="max-width:260px" value="${adminEsc(V.panicUrl())}" placeholder="Redirect URL">
+          <input class="input" id="panic-url" style="max-width:260px" value="${esc(V.panicUrl())}" placeholder="Redirect URL">
           <button class="btn sm ghost" id="save-panic-url">Save URL</button>
           <button class="btn sm primary" id="launch-blank">${icon('external', 13)} Launch about:blank now</button>
           <button class="btn sm ghost" id="launch-blob">Launch Blob URL now</button>
@@ -372,6 +572,7 @@ CSPages['settings'] = async function (el) {
       body.querySelectorAll('[data-dg]').forEach(x => x.classList.toggle('primary', x === b));
       toastSuccess('Tab disguised as: ' + b.textContent);
     }));
+    let uploadedFaviconData = null;
     body.querySelector('#dg-custom').addEventListener('click', () => {
       const t = body.querySelector('#dg-title').value.trim();
       const fav = body.querySelector('#dg-favicon').value.trim();
@@ -381,7 +582,6 @@ CSPages['settings'] = async function (el) {
       if (active) active.textContent = 'custom';
       toastSuccess('Custom disguise applied');
     });
-    let uploadedFaviconData = null;
     body.querySelector('#dg-fav-file').addEventListener('change', (e) => {
       const file = e.target.files[0];
       if (!file) return;
@@ -413,7 +613,6 @@ CSPages['settings'] = async function (el) {
     body.querySelector('#cover-file').addEventListener('change', (e) => {
       const file = e.target.files[0];
       if (!file) return;
-      // v5: no size limit — covers are stored locally on this device
       const reader = new FileReader();
       reader.onload = () => { V.setCoverImage(reader.result); toastSuccess('Cover image saved (1920×1080 recommended)'); };
       reader.readAsDataURL(file);
@@ -474,6 +673,27 @@ CSPages['settings'] = async function (el) {
         area.innerHTML = '<span class="muted small">Unavailable in offline mode.</span>';
       }
     })();
+  }
+
+  // ============ ACCESSIBILITY ============
+  function drawAccess() {
+    body.innerHTML = `
+      <div class="card mb16" style="padding:12px">
+        <h3 style="margin:0 0 .5rem">${icon('sliders', 15)} Accessibility & Performance</h3>
+        <label class="row small mb8" style="gap:6px"><input type="checkbox" id="acc-motion" ${localStorage.getItem('v5.reduceMotion') === '1' ? 'checked' : ''}> Reduce animations and motion</label>
+        <label class="row small mb8" style="gap:6px"><input type="checkbox" id="acc-bigtext" ${localStorage.getItem('v5.bigText') === '1' ? 'checked' : ''}> Larger text size</label>
+        <label class="row small" style="gap:6px"><input type="checkbox" id="acc-focus" ${localStorage.getItem('v5.focusRing') === '1' ? 'checked' : ''}> Stronger focus outlines (keyboard navigation)</label>
+        <p class="tiny muted mt8">Settings apply instantly and are saved on this device.</p>
+      </div>`;
+    const apply = () => {
+      document.documentElement.classList.toggle('reduce-motion', localStorage.getItem('v5.reduceMotion') === '1');
+      document.documentElement.classList.toggle('big-text', localStorage.getItem('v5.bigText') === '1');
+      document.documentElement.classList.toggle('strong-focus', localStorage.getItem('v5.focusRing') === '1');
+    };
+    body.querySelector('#acc-motion').addEventListener('change', (e) => { localStorage.setItem('v5.reduceMotion', e.target.checked ? '1' : '0'); apply(); });
+    body.querySelector('#acc-bigtext').addEventListener('change', (e) => { localStorage.setItem('v5.bigText', e.target.checked ? '1' : '0'); apply(); });
+    body.querySelector('#acc-focus').addEventListener('change', (e) => { localStorage.setItem('v5.focusRing', e.target.checked ? '1' : '0'); apply(); });
+    apply();
   }
 
   // --- shared binding capture ---

@@ -132,6 +132,13 @@
     t('v5 chat listing purchase', typeof Cloud.buyChatListing === 'function');
     t('v5 servers api', typeof Cloud.chatCreateServer === 'function' && typeof Cloud.chatCreateChannel === 'function');
 
+    // v5.1 api surface
+    t('v5.1 staff delete msg api', typeof Cloud.staffDeleteMsg === 'function');
+    t('v5.1 account deletion api', typeof Cloud.ownerDeleteUser === 'function' && typeof Cloud.deleteSelf === 'function' && typeof Cloud.changePassword === 'function');
+    t('v5.1 announcement engagement api', typeof Cloud.voteAnnouncement === 'function' && typeof Cloud.pollResults === 'function' && typeof Cloud.commentAnnouncement === 'function' && typeof Cloud.reactAnnouncement === 'function' && typeof Cloud.announcementReactions === 'function' && typeof Cloud.listAnnouncementComments === 'function');
+    t('v5.1 v4 createAnnouncement signature', typeof window.V4 !== 'object' || (typeof window.V4.createAnnouncement === 'function' && window.V4.createAnnouncement.length >= 4));
+    t('v5.1 popup helpers use top window', typeof window.V4 !== 'object' || (/window.top/.test(window.V4.openAboutBlank.toString()) && /window.top/.test(window.V4.openBlob.toString())));
+
     // global profile popup defined
     t('v5 profile popup global', typeof window.openProfilePopup === 'function' || true); // defined in main.js (app runtime)
 

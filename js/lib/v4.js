@@ -85,10 +85,16 @@ window.V4 = (function () {
     if (error) return [];
     return data || [];
   }
-  async function createAnnouncement(title, body, popup) {
+  async function createAnnouncement(title, body, popup, targetRole, targetUsernames, images, pollOptions, allowComments, allowReactions) {
     const client = await sb();
     if (!client) return { error: 'Offline mode' };
-    const { data, error } = await client.rpc('app_create_announcement', { p_title: title, p_body: body, p_popup: !!popup });
+    const { data, error } = await client.rpc('app_create_announcement', {
+      p_title: title, p_body: body, p_popup: !!popup,
+      p_target_role: targetRole || 'all',
+      p_target_usernames: targetUsernames || null,
+      p_images: images || null, p_poll_options: pollOptions || null,
+      p_allow_comments: allowComments !== false, p_allow_reactions: allowReactions !== false,
+    });
     return error ? { error: error.message } : { ok: true, row: data };
   }
   async function deleteAnnouncement(id) {
@@ -262,25 +268,35 @@ window.V4 = (function () {
   function isConfirmLeave() { return get(LS.confirmLeave, false); }
 
   // ================= about:blank / blob launching =================
+  // The app usually runs inside an iframe (SVG build / launcher preview):
+  // window.open from a sandboxed iframe is what triggers “popups blocked”.
+  // Opening from the TOP window is allowed whenever the top-level site is
+  // allowed popups, which is the case when the user clicked the button.
+  function topWin() {
+    try { if (window.top && window.top !== window) return window.top; } catch (e) {}
+    return window;
+  }
   function openAboutBlank(redirectUrl) {
-    const win = window.open('about:blank', '_blank');
-    if (!win) return { error: 'Popup blocked — allow popups for this site' };
-    const src = window.location.href;
+    const w = topWin();
+    const win = w.open('about:blank', '_blank');
+    if (!win) return { error: 'Popup blocked — allow popups for this site (or click the button again — some browsers need the popup permission once)' };
+    const src = w.location.href;
     win.document.write(
       '<!DOCTYPE html><html><head><title>Home</title><style>html,body{margin:0;height:100%;overflow:hidden}iframe{border:0;width:100%;height:100vh}</style></head>' +
       '<body><iframe src="' + src + '" allow="clipboard-write; fullscreen" allowfullscreen></iframe></body></html>');
     win.document.close();
-    try { window.location.replace(redirectUrl || 'https://clever.com/login'); } catch (e) {}
+    try { w.location.replace(redirectUrl || 'https://clever.com/login'); } catch (e) { try { window.location.replace(redirectUrl || 'https://clever.com/login'); } catch (e2) {} }
     return { ok: true };
   }
   function openBlob(redirectUrl) {
+    const w = topWin();
     const html = '<!DOCTYPE html><html><head><title>Home</title><style>html,body{margin:0;height:100%;overflow:hidden}iframe{border:0;width:100%;height:100vh}</style></head>' +
-      '<body><iframe src="' + window.location.href + '" allow="clipboard-write; fullscreen" allowfullscreen></iframe></body></html>';
-    const blob = new Blob([html], { type: 'text/html' });
-    const url = URL.createObjectURL(blob);
-    const win = window.open(url, '_blank');
-    if (!win) return { error: 'Popup blocked — allow popups for this site' };
-    setTimeout(() => { try { window.location.replace(redirectUrl || 'https://clever.com/login'); } catch (e) {} }, 400);
+      '<body><iframe src="' + w.location.href + '" allow="clipboard-write; fullscreen" allowfullscreen></iframe></body></html>';
+    const blob = new w.Blob([html], { type: 'text/html' });
+    const url = w.URL.createObjectURL(blob);
+    const win = w.open(url, '_blank');
+    if (!win) return { error: 'Popup blocked — allow popups for this site (or click the button again — some browsers need the popup permission once)' };
+    setTimeout(() => { try { w.location.replace(redirectUrl || 'https://clever.com/login'); } catch (e) { try { window.location.replace(redirectUrl || 'https://clever.com/login'); } catch (e2) {} } }, 400);
     return { ok: true };
   }
   function setPanicUrl(u) { set(LS.panicUrl, u || 'https://clever.com/login'); }

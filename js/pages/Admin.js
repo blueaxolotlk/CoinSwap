@@ -114,9 +114,12 @@ CSPages['admin'] = async function (el) {
     }));
     body.querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', async () => {
       if (!(await confirmDialog('PERMANENTLY delete "' + b.dataset.del + '"? This cannot be undone.'))) return;
-      const res = await Cloud.adminDeleteUser(b.dataset.del);
+      const pw = prompt('Enter YOUR (owner) password to confirm deletion of @' + b.dataset.del + ':');
+      if (pw === null) return;
+      if (!pw) { toastError('Password required'); return; }
+      const res = await Cloud.ownerDeleteUser(b.dataset.del, pw);
       if (res.error) { toastError(res.error); return; }
-      toastSuccess('Account deleted (logged)');
+      toastSuccess('Account deleted');
       drawUsers();
     }));
   }

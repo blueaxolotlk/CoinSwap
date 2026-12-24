@@ -38,7 +38,17 @@ CSPages['shop'] = async function (el) {
       <button class="tab" data-cat="cosmetic">Cosmetics</button>
       ${canonicalCats.map(c => `<button class="tab" data-cat="${c.toLowerCase()}">${shopTitle(c)}</button>`).join('')}
     </div>
+    <div class="card mb16" id="shop-cloud-card" style="padding:14px;display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+      <div style="width:44px;height:44px;border-radius:12px;background:color-mix(in srgb, var(--accent) 20%, transparent);display:flex;align-items:center;justify-content:center;flex-shrink:0">${icon('backpack', 22)}</div>
+      <div class="grow">
+        <b>Cloud Game Saving</b>
+        <div class="tiny muted">Your game progress follows your account — play on any computer, nothing lost when the browser clears. Manage it in <a href="#/settings" data-goto-cloud style="color:var(--accent)">Settings → Cloud</a>.</div>
+      </div>
+      <button class="btn sm primary" id="shop-cloud-go">Open Cloud Saving</button>
+    </div>
     <div class="grid" id="shop-grid"></div>`;
+
+  el.querySelector('#shop-cloud-go').addEventListener('click', () => { location.hash = '#/settings'; setTimeout(() => { try { document.querySelector('[data-stab="cloud"]')?.click(); } catch (e) {} }, 300); });
 
   function miniMock(vars, label) {
     // live mini page mockup using the theme's CSS vars

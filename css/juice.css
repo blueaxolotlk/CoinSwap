@@ -205,3 +205,27 @@ body::after {
     animation: none !important;
   }
 }
+
+/* v5.1: no bounce — only brand-new messages animate, once */
+.chat-msg { animation: none !important; }
+.chat-msg.msg-new { animation: msgIn .25s ease both; }
+
+/* v5.1: announcements rich content */
+.ann-imgs { display: flex; flex-direction: column; gap: 8px; }
+.ann-imgs img { border: 1px solid rgba(255,255,255,.08); }
+.ann-poll-opt .tiny { opacity: .85; }
+.ann-react-btn { font-size: 13px; }
+.ann-react-btn.primary { border-color: var(--accent, #7c5cff); background: color-mix(in srgb, var(--accent, #7c5cff) 16%, transparent); }
+
+/* v5.1: accessibility toggles */
+html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after {
+  animation-duration: .001s !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: .001s !important;
+  scroll-behavior: auto !important;
+}
+html.big-text { font-size: 112%; }
+html.strong-focus :focus-visible, html.strong-focus :focus {
+  outline: 3px solid var(--accent, #7c5cff) !important;
+  outline-offset: 2px !important;
+}

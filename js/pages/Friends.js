@@ -108,7 +108,7 @@ CSPages['friends'] = async function (el) {
   }
 
   let following = [];
-  if (cloudMode) { following = await Cloud.fetchFollowing(); }
+  if (cloudMode) { following = (await Cloud.fetchFollowing()).rows || []; }
 
   function drawFollowing() {
     const box = el.querySelector('#following-list');
@@ -125,7 +125,7 @@ CSPages['friends'] = async function (el) {
     box.querySelectorAll('[data-cunfollow]').forEach(b => b.addEventListener('click', async () => {
       const res = await Cloud.unfollow(b.dataset.cunfollow);
       if (res.error) toastError(res.error); else toast('Unfollowed ' + b.dataset.cunfollow);
-      following = await Cloud.fetchFollowing();
+      following = (await Cloud.fetchFollowing()).rows || [];
       drawFollowing();
     }));
   }
@@ -136,7 +136,7 @@ CSPages['friends'] = async function (el) {
     if (!cloudMode) { toastError('Following requires cloud sign-in'); return; }
     const res = await Cloud.follow(username);
     if (res.error) toastError(res.error);
-    else { toastSuccess('Now following ' + res.target + '!'); following = await Cloud.fetchFollowing(); drawFollowing(); }
+    else { toastSuccess('Now following ' + res.target + '!'); following = (await Cloud.fetchFollowing()).rows || []; drawFollowing(); }
     el.querySelector('#add-username').value = '';
   });
 

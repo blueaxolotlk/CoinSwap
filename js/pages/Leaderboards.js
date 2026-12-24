@@ -15,9 +15,17 @@ CSPages['leaderboards'] = async function (el) {
     <div class="card" id="lb-list" style="padding:0"></div>`;
 
   let cloudMode = false;
-  if (window.Cloud) cloudMode = await Cloud.active();
-  let cloudRows = null;
-  if (cloudMode) { cloudRows = await Cloud.getProfilesSorted('coins'); }
+  let followingSet = new Set();
+  if (window.Cloud) {
+    cloudMode = await Cloud.active();
+    if (cloudMode) {
+      cloudRows = await Cloud.getProfilesSorted('coins');
+      try {
+        const { rows } = await Cloud.fetchFollowing();
+        followingSet = new Set((rows || []).map(f => f.username));
+      } catch (e) {}
+    }
+  }
 
   function catKey(cat) {
     if (cloudMode && cloudRows) {
@@ -50,8 +58,11 @@ CSPages['leaderboards'] = async function (el) {
       const isMe = p.user_id === session.id;
       const shown = idp ? idp.name(p) : p.username;
       const roleBadge = idp ? idp.roleIcon(p, 12) : '';
+      const following = followingSet.has(p.username);
       const followBtn = cloudMode && !isMe && !p._fictional
-        ? `<button class="btn ghost sm" data-follow="${p.username}" title="Follow ${p.username}">${icon('plus', 12)}</button>`
+        ? (following
+          ? `<button class="btn primary sm" data-follow="${p.username}" data-following="1" title="Click to unfollow">${icon('check', 12)} Following</button>`
+          : `<button class="btn ghost sm" data-follow="${p.username}" title="Follow ${p.username}">${icon('plus', 12)} Follow</button>`)
         : '';
       return `<div class="lb-row">
         <span class="lb-rank ${medal}">${i + 1}</span>
@@ -76,9 +87,26 @@ CSPages['leaderboards'] = async function (el) {
   el.addEventListener('click', async (e) => {
     const btn = e.target.closest('[data-follow]');
     if (!btn) return;
-    const res = await Cloud.follow(btn.dataset.follow);
-    if (res.error) toastError(res.error);
-    else toastSuccess('Now following ' + res.target + '! See your Friends page.');
+    const uname = btn.dataset.follow;
+    if (btn.dataset.following) {
+      // already following → unfollow
+      const res = await Cloud.unfollow(uname);
+      if (res.error) { toastError(res.error); return; }
+      followingSet.delete(uname);
+      btn.className = 'btn ghost sm';
+      btn.innerHTML = icon('plus', 12) + ' Follow';
+      delete btn.dataset.following;
+      toastSuccess('Unfollowed @' + uname);
+    } else {
+      const res = await Cloud.follow(uname);
+      if (res.error) { toastError(res.error); return; }
+      followingSet.add(uname);
+      btn.className = 'btn primary sm';
+      btn.innerHTML = icon('check', 12) + ' Following';
+      btn.dataset.following = '1';
+      btn.title = 'Click to unfollow';
+      toastSuccess('Now following @' + uname + '!');
+    }
   });
   // keep the board fresh (awards reconcile in the background)
   if (cloudMode) {

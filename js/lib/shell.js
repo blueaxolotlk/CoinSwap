@@ -4,7 +4,10 @@ const CS_K2 = 0x39a940f2;
 let _lastCoins = null;
 
 const NAV_GROUPS = [
-  { title: null, items: [{ path: '/', label: 'Dashboard', icon: 'home' }] },
+  { title: null, items: [
+    { path: '/', label: 'Dashboard', icon: 'home' },
+    { path: '/announcements', label: 'Announcements', icon: 'bell' },
+  ] },
   { title: 'Play', items: [
     { path: '/games', label: 'Games', icon: 'games' },
     { path: '/achievements', label: 'Achievements', icon: 'trophy' },
@@ -18,7 +21,6 @@ const NAV_GROUPS = [
   { title: 'Community', items: [
     { path: '/friends', label: 'Friends', icon: 'users' },
     { path: '/chat', label: 'Chat', icon: 'chat' },
-    { path: '/announcements', label: 'Announcements', icon: 'bell' },
     { path: '/notifications', label: 'Notifications', icon: 'bell', badge: 'unread' },
   ]},
   { title: 'You', items: [{ path: '/profile', label: 'Profile', icon: 'user' }, { path: '/settings', label: 'Settings', icon: 'sliders' }] },
