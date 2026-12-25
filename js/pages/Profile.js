@@ -15,7 +15,12 @@ CSPages['profile'] = async function (el) {
 
     <div class="grid2">
       <div class="card" style="text-align:center">
-        <div class="avatar avatar-lg" style="margin:0 auto 0.75rem;background:var(--accent-soft);display:flex;align-items:center;justify-content:center;font-size:1.8rem;font-weight:800">${(p?.username || '?')[0].toUpperCase()}</div>
+        <div id="avatar-click" style="position:relative;display:inline-block;cursor:${p?.avatar !== undefined ? 'pointer' : 'default'}" title="${isMe ? 'Click to change your avatar (PNG, up to 2 MB)' : ''}">
+          ${p && p.avatar ? '<img id="profile-avatar" src="' + p.avatar + '" style="width:96px;height:96px;border-radius:50%;object-fit:cover">' :
+            '<div class="av-fallback gold av" id="profile-avatar" style="width:96px;height:96px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:1.8rem;font-weight:800">' + (p ? (p.username || '?')[0].toUpperCase() : '?') + '</div>'}
+          ${isMe ? '<label id="avatar-upload-label" for="avatar-file-input" style="position:absolute;bottom:0;right:0;width:30px;height:30px;border-radius:50%;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.4)">' + icon('image', 15) + '</label>' : ''}
+          ${isMe ? '<input type="file" id="avatar-file-input" accept=".png,image/png" style="display:none">' : ''}
+        </div>
         <h2>${p?.username || 'Player'}</h2>
         <p class="muted small">${p?.bio || 'No bio yet'}</p>
         <div class="row mt16" style="justify-content:center">
@@ -34,7 +39,7 @@ CSPages['profile'] = async function (el) {
           <div class="section-title" style="margin-top:0">Stats</div>
           <div class="row-between" style="padding:4px 0"><span class="small muted">Total coins earned</span><b>${(p?.total_coins_earned || 0).toLocaleString()}</b></div>
           <div class="row-between" style="padding:4px 0"><span class="small muted">Games played</span><b>${p?.total_games_played || 0}</b></div>
-          <div class="row-between" style="padding:4px 0"><span class="small muted">Playtime (all time)</span><b>${play.all} min</b></div>
+          <div class="row-between" style="padding:4px 0"><span class="small muted">Playtime (all time)</span><b>${E.fmtPlaytime(p?.total_playtime_minutes || 0)}</b></div>
           <div class="row-between" style="padding:4px 0"><span class="small muted">Achievements</span><b>${E.getUnlockedAchievements(session.id).length}</b></div>
           <div class="row-between" style="padding:4px 0"><span class="small muted">Friends</span><b>${D.getFriends(session.id).length}</b></div>
         </div>
@@ -68,7 +73,7 @@ CSPages['profile'] = async function (el) {
 
         <div class="card mt16" id="referral-card" style="display:none">
           <div class="section-title" style="margin-top:0">${icon('gift', 16)} Referrals</div>
-          <p class="tiny muted">Share your code — when someone registers with it, you get <b style="color:var(--gold)">250 coins</b>.</p>
+          <p class="tiny muted">Share your code — when someone signs up with it, they get a <b style="color:var(--gold)">welcome bonus</b> and you get <b style="color:var(--gold)">75 coins</b> instantly + <b>25 coins per hour</b> of their playtime for 2 weeks.</p>
           <div class="row mb8">
             <input class="input mono" id="my-referral" readonly style="letter-spacing:.3em;font-weight:700" placeholder="…">
             <button class="btn primary sm" id="copy-referral">Copy</button>
@@ -85,9 +90,46 @@ CSPages['profile'] = async function (el) {
       </div>
     </div>`;
 
+  const isMe = true; // this is always your own profile page
   el.querySelector('#theme-select').addEventListener('change', (e) => {
     setTheme(e.target.value);
     toast(`Theme set to ${e.target.value}`);
+  });
+
+  // ---------- avatar upload (click your avatar; PNG, up to 2 MB) ----------
+  const avatarInput = el.querySelector('#avatar-file-input');
+  if (avatarInput) avatarInput.addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const buf = new Uint8Array(await file.arrayBuffer());
+    const isPng = buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4E && buf[3] === 0x47;
+    if (!isPng) { toastError('Only PNG avatars are supported (that file is not a real PNG)'); return; }
+    if (file.size > 2 * 1024 * 1024) { toastError('Avatar must be under 2 MB'); return; }
+    const blob = new Blob([buf], { type: 'image/png' });
+    const bmp = await createImageBitmap(blob).catch(() => null);
+    if (!bmp) { toastError('That PNG could not be decoded'); return; }
+    const max = 256;
+    const scale = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    const w = Math.max(1, Math.round(bmp.width * scale));
+    const h = Math.max(1, Math.round(bmp.height * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = w; canvas.height = h;
+    canvas.getContext('2d').drawImage(bmp, 0, 0, w, h);
+    let dataUrl = canvas.toDataURL('image/png');
+    if (dataUrl.length > 400000) {
+      const c2 = document.createElement('canvas');
+      c2.width = Math.round(w * 0.6); c2.height = Math.round(h * 0.6);
+      c2.getContext('2d').drawImage(canvas, 0, 0, c2.width, c2.height);
+      dataUrl = c2.toDataURL('image/png');
+      if (dataUrl.length > 400000) { toastError('Image too complex to store as avatar — try a smaller one'); return; }
+    }
+    const res = await Cloud.setAvatar(dataUrl);
+    if (res.error) { toastError(res.error); return; }
+    const meP = D.getProfileByUser(session.id);
+    if (meP) D.updateProfile(meP.id, { avatar: dataUrl });
+    toastSuccess('Avatar updated!');
+    updateUserChip(meP);
+    handleRoute();
   });
   el.querySelectorAll('#set-public, #set-online, #set-activity').forEach(cb => {
     cb.addEventListener('change', () => {

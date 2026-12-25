@@ -270,6 +270,8 @@ function launch(el, gameId) {
   if (g.status !== 'active') { toast('This game is in maintenance. Try again later!'); return; }
 
   let lastBeat = Date.now();
+  let firstPlayDone = false;
+  const startedAt = Date.now();
   const wrap = document.createElement('div');
   wrap.id = 'game-fullscreen';
   wrap.style.cssText = 'position:fixed;inset:0;z-index:99990;background:var(--bg,#0a0c11)';
@@ -305,7 +307,6 @@ function launch(el, gameId) {
   E.checkFirstGameAchievement(session.id);
   const frame = wrap.querySelector('#game-frame');
   loadGameIntoFrame(g, frame);
-  const startedAt = Date.now();
 
   let finished = false;
   function finish() {
@@ -314,8 +315,8 @@ function launch(el, gameId) {
     clearInterval(timer);
     window.removeEventListener('message', onMessage);
     document.removeEventListener('keydown', exitOnEsc);
-    const mins = Math.round((Date.now() - lastBeat) / 60000);
-    if (mins >= 1) E.recordPlaytime(session.id, mins);
+    // v5.6: playtime = time on the website (the site heartbeat counts it) —
+    // games no longer add their own playtime on top.
     // v5.5: session XP — playing a game for 5+ minutes earns XP by itself
     const totalMins = Math.round((Date.now() - startedAt) / 60000);
     if (totalMins >= 5) {
@@ -331,11 +332,20 @@ function launch(el, gameId) {
   }
 
   const timer = setInterval(() => {
-    const mins = Math.round((Date.now() - lastBeat) / 60000);
-    if (mins >= 1) {
-      E.recordPlaytime(session.id, mins);
-      lastBeat = Date.now();
-      updateCoins();
+    // first-play prize: a small reward for 1 minute in a game (once per game per day)
+    if (!firstPlayDone && Date.now() - startedAt >= 60000) {
+      firstPlayDone = true;
+      try {
+        const key = 'v5.firstPlay.' + g.id + '.' + new Date().toISOString().slice(0, 10);
+        if (!localStorage.getItem(key)) {
+          localStorage.setItem(key, '1');
+          E.awardCoins(session.id, { amount: 5, type: 'game', description: 'First play: ' + g.name });
+          const fp = E.awardXp(session.id, 5, 'First play: ' + g.name);
+          toastSuccess(`${icon('coin', 14)} +5 coins — first play prize for trying ${g.name}!`);
+          if (fp && fp.leveledUp) setTimeout(() => toastSuccess(`${icon('star', 16)} LEVEL UP! You reached level ${fp.level}!`), 700);
+          updateCoins();
+        }
+      } catch (e) {}
     }
     const t = wrap.querySelector('#session-timer');
     if (t && localStorage.getItem('v5.gameHideTimer') === '1') { t.style.display = 'none'; return; }

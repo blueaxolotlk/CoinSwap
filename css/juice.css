@@ -344,3 +344,40 @@ html.reduce-motion img { animation: none; }
 #content.page-enter { animation: pageIn .18s ease both; }
 @keyframes pageIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 html.reduce-motion #content.page-enter { animation: none; }
+
+/* v5.6: dyslexia-friendly font (OpenDyslexic) — loaded on demand */
+@font-face {
+  font-family: 'OpenDyslexic';
+  src: url('https://cdn.jsdelivr.net/gh/antijingoist/opendyslexic/compiled/OpenDyslexic-Regular.otf') format('opentype');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'OpenDyslexic';
+  src: url('https://cdn.jsdelivr.net/gh/antijingoist/opendyslexic/compiled/OpenDyslexic-Bold.otf') format('opentype');
+  font-weight: 700;
+  font-display: swap;
+}
+.dyslexic-font, .dyslexic-font * {
+  font-family: 'OpenDyslexic', 'Comic Sans MS', sans-serif !important;
+  letter-spacing: 0.02em;
+}
+
+/* v5.6: daily streak flame animation */
+@keyframes flamePulse {
+  from { transform: scale(1) rotate(-3deg); }
+  to { transform: scale(1.18) rotate(3deg); }
+}
+
+/* v5.6: chat sizing — calmer bubbles, tighter meta, comfortable line length */
+.chat-messages { gap: 6px; padding: .5rem .75rem; }
+.chat-msg { max-width: 78%; padding: 5px 12px; border-radius: 4px 14px 14px 14px; }
+.chat-msg.mine { border-radius: 14px 4px 14px 14px; }
+.chat-msg .msg-body { font-size: .84rem; line-height: 1.45; }
+.chat-msg .msg-meta { font-size: .64rem; letter-spacing: 0; }
+.chat-compact .chat-msg .msg-body { font-size: .78rem; }
+.chat-compact .chat-messages { gap: 3px; }
+
+/* v5.6: less uniform / more organic card feel */
+.card.hoverable:hover { transform: translateY(-2px) rotate(.15deg); }
+.game-card { border-radius: 14px 14px 10px 10px; }

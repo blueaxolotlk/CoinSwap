@@ -41,6 +41,7 @@ CSPages['chat'] = async function (el) {
         <div class="chat3-rail-section" id="online-now"><div class="chat3-rail-label">Online now</div><div class="tiny muted" style="padding:.2rem 0">Loading…</div></div>
         <button class="btn ghost sm" id="new-group" style="width:100%">${icon('plus', 13)} New group</button>
         <button class="btn ghost sm" id="new-dm" style="width:100%">${icon('users', 13)} New DM</button>
+        <button class="btn ghost sm" id="chat-notif-settings" style="width:100%;opacity:.75" title="Notification settings">${icon('bell', 13)} Notification settings</button>
       </aside>
       <section class="chat3-main card">
         <header class="chat3-head" id="chat3-head">
@@ -378,11 +379,14 @@ CSPages['chat'] = async function (el) {
     const servers = spaces.filter(s => s.kind === 'server');
     el.querySelector('#server-section').style.display = servers.length ? '' : 'none';
     dmList.innerHTML = dms.map(s => {
-      const other = (s.members || []).find(m2 => m2.username !== meProfile.username) || { username: 'unknown' };
-      return `<button class="chat3-space" data-space="${s.id}">${icon('user', 14)}<span>${chatEsc(other.username)}</span><span class="chat3-close" data-close-space="${s.id}" title="Close conversation" style="margin-left:auto;opacity:.45;cursor:pointer;padding:0 4px;border-radius:6px">${icon('x', 11)}</span></button>`;
+      const other = (s.members || []).find(m2 => m2.username !== meProfile.username && m2.username !== 'Deleted User')
+        || (s.members || []).find(m2 => m2.username === 'Deleted User')
+        || { username: 'Deleted User' };
+      const deleted = other.username === 'Deleted User';
+      return `<button class="chat3-space" data-space="${s.id}" ${deleted ? 'title="This account was deleted"' : ''}>${icon('user', 14)}<span style="${deleted ? 'font-style:italic;opacity:.6' : ''}">${chatEsc(other.username)}</span><span class="chat3-close" data-close-space="${s.id}" title="Close conversation" style="margin-left:auto;padding:0 4px;border-radius:6px">${icon('x', 11)}</span></button>`;
     }).join('');
     gList.innerHTML = groups.map(s =>
-      `<button class="chat3-space" data-space="${s.id}">${icon('users', 14)}<span>${chatEsc(s.title || 'Group')}</span><span class="tiny muted">(${(s.members || []).length})</span><span class="chat3-close" data-close-space="${s.id}" title="Leave group" style="margin-left:auto;opacity:.45;cursor:pointer;padding:0 4px;border-radius:6px">${icon('x', 11)}</span></button>`
+      `<button class="chat3-space" data-space="${s.id}">${icon('users', 14)}<span>${chatEsc(s.title || 'Group')}</span><span class="tiny muted">(${(s.members || []).length})</span><span class="chat3-close" data-close-space="${s.id}" title="Leave group" style="margin-left:auto;padding:0 4px;border-radius:6px">${icon('x', 11)}</span></button>`
     ).join('');
     sList.innerHTML = servers.map(s =>
       `<button class="chat3-space" data-space="${s.id}">${icon('shield', 14)}<span>${chatEsc(s.title || 'Server')}</span></button>` +
@@ -867,6 +871,24 @@ CSPages['chat'] = async function (el) {
   // ---------- wizards ----------
   el.querySelector('#new-group').addEventListener('click', () => groupWizard());
   el.querySelector('#new-dm').addEventListener('click', () => dmWizard());
+  el.querySelector('#chat-notif-settings').addEventListener('click', async () => {
+    const client = await getSupabase();
+    if (!client) { toastError('Online mode required'); return; }
+    const pid = await Cloud.profileId();
+    const { data: prof } = await client.from('profiles').select('pings_enabled').eq('id', pid || session.id).maybeSingle();
+    const pings = prof ? prof.pings_enabled !== false : true;
+    const m = openModal(`
+      <h2>${icon('bell', 16)} Notification settings</h2>
+      <label class="row small mb8" style="gap:6px"><input type="checkbox" id="np-pings" ${pings ? 'checked' : ''}> Notify me when someone @mentions me</label>
+      <p class="tiny muted mb8">The <span class="kbd">@mods</span> mention alerts all staff. Staff pings are always delivered.</p>
+      <div class="row" style="justify-content:flex-end"><button class="btn primary sm" id="np-save">Save</button></div>`);
+    m.querySelector('#np-save').addEventListener('click', async () => {
+      const res = await Cloud.setChatPrefs('everyone', m.querySelector('#np-pings').checked);
+      if (res && res.error) { toastError(res.error); return; }
+      toastSuccess('Notification settings saved');
+      m.querySelector('[data-close]').click();
+    });
+  });
   const ns = el.querySelector('#new-server');
   if (ns) ns.addEventListener('click', async () => {
     const name = prompt('Server name:');

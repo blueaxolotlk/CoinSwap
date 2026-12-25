@@ -54,7 +54,7 @@ async function renderShell(el) {
       <aside class="sidebar" id="sidebar">
         <div class="brand">
           ${window.logoMark ? logoMark(38) : ''}
-          <div class="sidebar-title"><span>COIN SWAP</span><small>Play. Earn. Trade.</small></div>
+          <div class="sidebar-title"><span>COIN SWAP</span><small>Play. Earn. Trade. · Beta</small></div>
         </div>
         <nav class="side-nav" id="side-nav" aria-label="Main navigation"></nav>
         <a class="user-chip" href="#/profile" id="user-chip" title="Your profile"></a>

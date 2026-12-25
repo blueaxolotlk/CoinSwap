@@ -100,12 +100,13 @@ CSPages['announcements'] = async function (el) {
         </div>
 
         <div class="field mb8">
-          <label class="small muted">Poll <span class="tiny muted">(optional — leave empty for no poll)</span></label>
+          <label class="small muted">Poll <span class="tiny muted">(optional multiple-choice — leave empty for no poll)</span></label>
           <div id="ann-poll-rows"></div>
           <div class="row mt4" style="gap:8px">
-            <button class="btn ghost sm" id="ann-poll-add">${icon('plus', 12)} Add poll option</button>
+            <button class="btn ghost sm" id="ann-poll-add">${icon('plus', 12)} Add option</button>
             <button class="btn ghost tiny" id="ann-poll-clear">Remove all</button>
           </div>
+          <div class="tiny muted mt4">Voters pick one option. Results show as live percentage bars.</div>
         </div>
 
         <div class="row small" style="gap:14px;flex-wrap:wrap">
@@ -119,8 +120,6 @@ CSPages['announcements'] = async function (el) {
               <option value="admin">Admins only</option>
               <option value="owner">Owner only</option>
             </select></label>
-          <label class="row" style="gap:6px;flex:1;min-width:200px">Specific users:
-            <input class="input" id="ann-users" placeholder="comma-separated usernames (optional)" style="flex:1"></label>
         </div>
         <button class="btn primary mt8" id="ann-post">${icon('send', 14)} Publish announcement</button>
       </div>`;
@@ -195,10 +194,9 @@ CSPages['announcements'] = async function (el) {
       if (!t) { toastError('Title required'); return; }
       const popup = createSlot.querySelector('#ann-popup').checked;
       const targetRole = createSlot.querySelector('#ann-target').value;
-      const users = createSlot.querySelector('#ann-users').value.split(',').map(s => s.trim()).filter(Boolean);
       const poll = Array.from(pollRows.querySelectorAll('.ann-poll-input')).map(i => i.value.trim()).filter(Boolean);
       if (poll.length === 1) { toastError('Polls need at least 2 options (or none at all)'); return; }
-      const res = await V4.createAnnouncement(t, b, popup, targetRole, users, pickedImages, poll,
+      const res = await V4.createAnnouncement(t, b, popup, targetRole, null, pickedImages, poll,
         createSlot.querySelector('#ann-comments').checked, createSlot.querySelector('#ann-reactions').checked);
       if (res.error) toastError(res.error);
       else { toastSuccess('Announcement published'); handleRoute(); }
@@ -288,18 +286,23 @@ CSPages['announcements'] = async function (el) {
       drawPoll();
     }
 
-    // ---- reactions ----
+    // ---- reactions (v5.6: quick bar + more emojis, count pop animation) ----
     if (a.allow_reactions) {
       const rbox = card.querySelector('[data-ann-react]');
-      const EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🔥'];
+      const EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🔥', '🎉', '💀'];
       async function drawReact() {
         const r = await Cloud.announcementReactions(a.id);
         const counts = (r && r.counts) || {};
         const mine = (r && r.mine) || '';
-        rbox.innerHTML = EMOJIS.map(e =>
-          `<button class="btn ghost sm ann-react-btn ${mine === e ? 'primary' : ''}" data-react="${e}" style="padding:2px 10px">${e} ${counts[e] || 0}</button>`
-        ).join(' ');
+        const total = Object.values(counts).reduce((s2, n) => s2 + (n || 0), 0);
+        rbox.innerHTML = `
+          ${total ? `<span class="tiny muted" style="align-self:center">${total} reaction${total === 1 ? '' : 's'}</span>` : ''}
+          ${EMOJIS.map(e =>
+            `<button class="btn ghost sm ann-react-btn ${mine === e ? 'primary' : ''}" data-react="${e}" style="padding:2px 10px" title="React ${e}">${e} <span class="num">${counts[e] || 0}</span></button>`
+          ).join(' ')}`;
         rbox.querySelectorAll('[data-react]').forEach(b => b.addEventListener('click', async () => {
+          b.style.transform = 'scale(1.25)';
+          setTimeout(() => { b.style.transform = ''; }, 160);
           const res = await Cloud.reactAnnouncement(a.id, b.dataset.react);
           if (res.error) { toastError(res.error); return; }
           drawReact();
@@ -314,19 +317,29 @@ CSPages['announcements'] = async function (el) {
       async function renderComments() {
         const comments = await Cloud.listAnnouncementComments(a.id);
         if (comments.error) { cbox.innerHTML = '<div class="tiny muted">Sign in to see comments.</div>'; return; }
+        // newest first, with like buttons and reply-to hints
+        const sorted = comments.slice().sort((x, y) => new Date(y.created_at) - new Date(x.created_at));
         cbox.innerHTML = `
           <div class="tiny muted mb4">${comments.length} comment${comments.length === 1 ? '' : 's'}</div>
-          ${comments.map(cm => `<div class="row mb4" style="gap:8px;align-items:flex-start">
+          ${sorted.map(cm => `<div class="row mb4 ann-comment" style="gap:8px;align-items:flex-start">
             <span class="av-fallback" style="width:22px;height:22px;border-radius:50%;font-size:10px;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0">${(cm.username || '?')[0].toUpperCase()}</span>
             <div class="grow"><b class="small id-clickable" data-user="${esc(cm.username)}">${esc(cm.display_name || cm.username)}</b> ${window.EIdentity ? EIdentity.roleIcon(cm, 11) : ''}
               <span class="tiny muted">· ${D.fmtAgo(cm.created_at)}</span>
-              <div class="small">${esc(cm.body)}</div></div>
+              <div class="small">${esc(cm.body)}</div>
+              <div class="row tiny muted" style="gap:10px;margin-top:2px">
+                <button class="btn ghost tiny" data-clike="${cm.id}" style="padding:0 6px">${icon('flame', 10)} ${cm.likes || 0}</button>
+              </div></div>
             ${(cm.username === meName || isStaff) ? `<button class="btn ghost tiny" data-del-c="${cm.id}">${icon('x', 10)}</button>` : ''}
           </div>`).join('')}
           <div class="row mt8" style="gap:6px">
             <input class="input" placeholder="Write a comment…" maxlength="400" data-cinput>
             <button class="btn primary sm" data-csend>Send</button>
           </div>`;
+        cbox.querySelectorAll('[data-clike]').forEach(b => b.addEventListener('click', async () => {
+          const res = await Cloud.likeAnnouncementComment(Number(b.dataset.clike));
+          if (res && res.error) { toastError(res.error); return; }
+          renderComments();
+        }));
         cbox.querySelector('[data-csend]').addEventListener('click', async () => {
           const v = cbox.querySelector('[data-cinput]').value.trim();
           if (!v) return;
@@ -361,7 +374,6 @@ CSPages['settings'] = async function (el) {
     ['privacy', 'lock', 'Privacy & DMs'],
     ['notifications', 'bell', 'Notifications'],
     ['appearance', 'sparkles', 'Appearance'],
-    ['avatar', 'image', 'Avatar'],
     ['safety', 'ghost', 'Disguises & Safety'],
     ['chat', 'chat', 'Chat'],
     ['games', 'games', 'Games'],
@@ -388,7 +400,7 @@ CSPages['settings'] = async function (el) {
     ({
       presence: drawPresence, account: drawAccount, privacy: drawPrivacy,
       notifications: drawNotifications, appearance: drawAppearance,
-      avatar: drawAvatar, safety: drawSafety, chat: drawChat, games: drawGames,
+      safety: drawSafety, chat: drawChat, games: drawGames,
       sound: drawSound, cloud: drawCloud, data: drawData, access: drawAccess,
     })[tab]();
   }
@@ -527,7 +539,8 @@ CSPages['settings'] = async function (el) {
     try {
       const client = await getSupabase();
       if (client) {
-        const { data: prof } = await client.from('profiles').select('pings_enabled').eq('id', session.id).single();
+        const pid = window.Cloud ? await Cloud.profileId() : null;
+        const { data: prof } = await client.from('profiles').select('pings_enabled').eq('id', pid || session.id).maybeSingle();
         if (prof) pings = prof.pings_enabled !== false;
       }
     } catch (e) {}
@@ -537,11 +550,6 @@ CSPages['settings'] = async function (el) {
         <label class="row small mb8" style="gap:6px"><input type="checkbox" id="pings-enabled" ${pings ? 'checked' : ''}> Notify me when someone @mentions me</label>
         <p class="tiny muted">The <span class="kbd">@mods</span> mention alerts all staff members. Staff pings are always delivered, even with this off.</p>
         <button class="btn primary sm" id="save-pings">Save</button>
-      </div>
-      <div class="card mb16" style="padding:12px">
-        <h3 style="margin:0 0 .5rem">${icon('bell', 15)} Announcement popups</h3>
-        <p class="tiny muted">Announcements marked "Show as popup" appear once when you next open Coin Swap. Clear remembered popups:</p>
-        <button class="btn ghost sm" id="clear-popup-seen">Reset popup memory</button>
       </div>`;
     body.querySelector('#save-pings').addEventListener('click', async () => {
       const res = await Cloud.setChatPrefs('everyone', body.querySelector('#pings-enabled').checked);
@@ -552,10 +560,6 @@ CSPages['settings'] = async function (el) {
         if (r2 && r2.error) { toastError(r2.error); return; }
       }
       toastSuccess('Notification settings saved');
-    });
-    body.querySelector('#clear-popup-seen').addEventListener('click', () => {
-      localStorage.removeItem('v4.seenAnnouncements');
-      toastSuccess('Announcement popups will show again');
     });
   }
 
@@ -595,65 +599,8 @@ CSPages['settings'] = async function (el) {
     wireBinding(body.querySelector('#bind-confirm'), 'confirmLeave');
   }
 
-  // ============ AVATAR ============
-  function drawAvatar() {
-    const me = D.getProfileByUser(session.id);
-    body.innerHTML = `
-      <div class="card mb16" style="padding:12px">
-        <h3 style="margin:0 0 .5rem">${icon('image', 15)} Avatar</h3>
-        <div class="row" style="gap:14px;align-items:center">
-          ${me && me.avatar ? '<img src="' + me.avatar + '" style="width:72px;height:72px;border-radius:50%;object-fit:cover">' :
-            '<div class="av-fallback gold" style="width:72px;height:72px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:28px">' + (me ? esc(me.username[0].toUpperCase()) : '?') + '</div>'}
-          <div>
-            <label class="btn sm primary" style="position:relative;cursor:pointer">Upload avatar (PNG only)<input type="file" id="avatar-file" accept=".png,image/png" style="position:absolute;inset:0;opacity:0;cursor:pointer"></label>
-            ${me && me.avatar ? '<button class="btn sm ghost mt8" id="avatar-remove">Remove avatar</button>' : ''}
-          </div>
-        </div>
-        <p class="tiny muted mt8">PNG only — JPEG, WebP, GIF and SVG are rejected (contents are validated, not just the name). Max file size 2 MB; large images are resized automatically (max 256×256, ~400 KB stored). Shown everywhere across Coin Swap.</p>
-      </div>`;
-    body.querySelector('#avatar-file').addEventListener('change', async (e) => {
-      const file = e.target.files[0];
-      if (!file) return;
-      const buf = new Uint8Array(await file.arrayBuffer());
-      const isPng = buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4E && buf[3] === 0x47;
-      if (!isPng) { toastError('Only PNG avatars are supported (that file is not a real PNG)'); return; }
-      if (file.size > 2 * 1024 * 1024) { toastError('Avatar must be under 2 MB'); return; }
-      const blob = new Blob([buf], { type: 'image/png' });
-      const bmp = await createImageBitmap(blob).catch(() => null);
-      if (!bmp) { toastError('That PNG could not be decoded'); return; }
-      const max = 256;
-      const scale = Math.min(1, max / Math.max(bmp.width, bmp.height));
-      const w = Math.max(1, Math.round(bmp.width * scale));
-      const h = Math.max(1, Math.round(bmp.height * scale));
-      const canvas = document.createElement('canvas');
-      canvas.width = w; canvas.height = h;
-      canvas.getContext('2d').drawImage(bmp, 0, 0, w, h);
-      let dataUrl = canvas.toDataURL('image/png');
-      if (dataUrl.length > 400000) {
-        const c2 = document.createElement('canvas');
-        c2.width = Math.round(w * 0.6); c2.height = Math.round(h * 0.6);
-        c2.getContext('2d').drawImage(canvas, 0, 0, c2.width, c2.height);
-        dataUrl = c2.toDataURL('image/png');
-        if (dataUrl.length > 400000) { toastError('Image too complex to store as avatar — try a smaller one'); return; }
-      }
-      const res = await Cloud.setAvatar(dataUrl);
-      if (res.error) { toastError(res.error); return; }
-      const meP = D.getProfileByUser(session.id);
-      if (meP) D.updateProfile(meP.id, { avatar: dataUrl });
-      toastSuccess('Avatar updated!');
-      updateUserChip(meP);
-      handleRoute();
-    });
-    const rm = body.querySelector('#avatar-remove');
-    if (rm) rm.addEventListener('click', async () => {
-      const res = await Cloud.setAvatar('');
-      if (res.error) { toastError(res.error); return; }
-      const meP = D.getProfileByUser(session.id);
-      if (meP) D.updateProfile(meP.id, { avatar: '' });
-      toastSuccess('Avatar removed');
-      handleRoute();
-    });
-  }
+  // ============ AVATAR (moved to the Profile page in v5.6) ============
+  // Click your avatar on the Profile page to upload (own account, PNG, <= 2MB).
 
   // ============ DISGUISES & SAFETY ============
   function drawSafety() {
@@ -661,7 +608,7 @@ CSPages['settings'] = async function (el) {
       <div class="card mb16" style="padding:12px">
         <h3 style="margin:0 0 .5rem">${icon('ghost', 15)} Tab Disguise</h3>
         <div class="row" style="gap:8px;flex-wrap:wrap" id="disguise-list">
-          ${Object.keys(V.DISGUISES).map(k => `<button class="btn sm ${V.getDisguise() === k ? 'primary' : 'ghost'}" data-dg="${k}">${k === 'none' ? 'Coin Swap (none)' : k[0].toUpperCase() + k.slice(1)}</button>`).join('')}
+          ${Object.keys(V.DISGUISES).map(k => `<button class="btn sm ${V.getDisguise() === k ? 'primary' : 'ghost'}" data-dg="${k}">${k === 'none' ? 'None (normal Coin Swap)' : k[0].toUpperCase() + k.slice(1)}</button>`).join('')}
         </div>
         <p class="tiny muted mt8">Active: <b id="dg-active">${V.getDisguise() === 'none' ? 'none' : V.getDisguise()}</b> — switching is instant, no reload needed.</p>
         <div class="row mt8" style="gap:8px;flex-wrap:wrap">
@@ -860,7 +807,8 @@ CSPages['settings'] = async function (el) {
         await decodedConfig();
         const client = await getSupabase();
         if (!client) { area.innerHTML = '<span class="muted small">Cloud features need Online Mode.</span>'; return; }
-        const { data: prof } = await client.from('profiles').select('cloud_saves, coins').eq('id', session.id).single();
+        const pid = window.Cloud ? await Cloud.profileId() : null;
+        const { data: prof } = await client.from('profiles').select('cloud_saves, coins').eq('id', pid || session.id).maybeSingle();
         const has = prof && prof.cloud_saves;
         area.innerHTML = has ? `
           <p class="small">Cloud Game Saving is <b>active</b> — supported game progress saves to your account instead of this device.</p>
@@ -871,7 +819,7 @@ CSPages['settings'] = async function (el) {
           <p class="tiny muted mt8">If you disable it, your cloud data is kept for 7 days — if you don't re-enable within 7 days it is deleted automatically. Re-enabling cancels the countdown.</p>`
         : `
           <p class="small">Save game progress to your Coin Swap account — works on any computer, survives cleared browsers.</p>
-          <p class="tiny muted">Premium feature: <b>5,000 coins</b> one-time. You have ${prof ? prof.coins : 0}.</p>
+          <p class="tiny muted">Premium feature: <b>5,000 coins</b> one-time. You have <b style="color:var(--gold)">${icon('coin', 12)} ${(prof ? prof.coins : 0).toLocaleString()}</b></p>
           <button class="btn sm primary" id="cs-buy">Unlock Cloud Game Saving — 5,000 ${icon('coin', 12)}</button>`;
         const buy = area.querySelector('#cs-buy');
         if (buy) buy.addEventListener('click', async () => {
@@ -961,6 +909,7 @@ CSPages['settings'] = async function (el) {
         <label class="row small mb8" style="gap:6px"><input type="checkbox" id="acc-focus" ${localStorage.getItem('v5.focusRing') === '1' ? 'checked' : ''}> Stronger focus outlines (keyboard navigation)</label>
         <label class="row small mb8" style="gap:6px"><input type="checkbox" id="acc-contrast" ${localStorage.getItem('v5.highContrast') === '1' ? 'checked' : ''}> High contrast mode</label>
         <label class="row small mb8" style="gap:6px"><input type="checkbox" id="acc-underline" ${localStorage.getItem('v5.underlineLinks') === '1' ? 'checked' : ''}> Always underline links</label>
+        <label class="row small mb8" style="gap:6px"><input type="checkbox" id="acc-dyslexic" ${localStorage.getItem('v5.dyslexicFont') === '1' ? 'checked' : ''}> Dyslexia-friendly font (OpenDyslexic)</label>
         <label class="row small" style="gap:6px"><input type="checkbox" id="acc-cursor" ${localStorage.getItem('v5.bigCursor') === '1' ? 'checked' : ''}> Bigger mouse cursor</label>
         <p class="tiny muted mt8">Settings apply instantly and are saved on this device.</p>
       </div>
@@ -980,9 +929,10 @@ CSPages['settings'] = async function (el) {
       document.documentElement.classList.toggle('high-contrast', localStorage.getItem('v5.highContrast') === '1');
       document.documentElement.classList.toggle('underline-links', localStorage.getItem('v5.underlineLinks') === '1');
       document.documentElement.classList.toggle('big-cursor', localStorage.getItem('v5.bigCursor') === '1');
+      document.documentElement.classList.toggle('dyslexic-font', localStorage.getItem('v5.dyslexicFont') === '1');
     };
     [['#acc-motion', 'v5.reduceMotion'], ['#acc-bigtext', 'v5.bigText'], ['#acc-focus', 'v5.focusRing'],
-     ['#acc-contrast', 'v5.highContrast'], ['#acc-underline', 'v5.underlineLinks'], ['#acc-cursor', 'v5.bigCursor']].forEach(([sel, key]) => {
+     ['#acc-contrast', 'v5.highContrast'], ['#acc-underline', 'v5.underlineLinks'], ['#acc-dyslexic', 'v5.dyslexicFont'], ['#acc-cursor', 'v5.bigCursor']].forEach(([sel, key]) => {
       body.querySelector(sel).addEventListener('change', (e) => {
         localStorage.setItem(key, e.target.checked ? '1' : '0');
         apply();

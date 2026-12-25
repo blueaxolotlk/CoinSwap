@@ -18,14 +18,16 @@ CSPages['shop'] = async function (el) {
   const me = D.getProfileByUser(session.id);
   const isOwner = me && (me.role === 'owner' || (window.Permissions && Permissions.has && Permissions.has('shop.manage')));
 
-  // canonical categories: keep the Uppercase variant of each name
-  const catMap = {};
+  // canonical categories: hardcoded Theme/Cosmetic tabs first, then any OTHER
+  // categories from the catalog (deduped by lowercase — no duplicate tabs)
+  const seen = new Set(['theme', 'cosmetic']);
+  const extraCats = [];
   for (const it of items) {
-    const c = it.category || 'cosmetic';
-    const key = c.toLowerCase();
-    if (!catMap[key]) catMap[key] = c.charAt(0).toUpperCase() + c.slice(1);
+    const key = (it.category || '').toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    extraCats.push(key);
   }
-  const canonicalCats = [...new Set(items.map(i => catMap[(i.category || 'cosmetic').toLowerCase()]))].sort();
 
   el.innerHTML = `
     <div class="page-header">
@@ -36,7 +38,7 @@ CSPages['shop'] = async function (el) {
       <button class="tab active" data-cat="all">All</button>
       <button class="tab" data-cat="theme">Themes</button>
       <button class="tab" data-cat="cosmetic">Cosmetics</button>
-      ${canonicalCats.map(c => `<button class="tab" data-cat="${c.toLowerCase()}">${shopTitle(c)}</button>`).join('')}
+      ${extraCats.map(c => `<button class="tab" data-cat="${c}">${shopTitle(c)}</button>`).join('')}
     </div>
     <div class="card mb16" id="shop-cloud-card" style="padding:14px;display:flex;gap:12px;align-items:center;flex-wrap:wrap">
       <div style="width:44px;height:44px;border-radius:12px;background:color-mix(in srgb, var(--accent) 20%, transparent);display:flex;align-items:center;justify-content:center;flex-shrink:0">${icon('backpack', 22)}</div>

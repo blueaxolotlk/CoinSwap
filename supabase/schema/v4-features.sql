@@ -438,6 +438,12 @@ begin
   v_ip := coalesce(
     nullif(split_part(coalesce(current_setting('request.headers', true)::json->>'x-forwarded-for', ''), ',', 1), ''),
     coalesce(current_setting('request.headers', true)::json->>'x-real-ip', ''), 'unknown');
+  -- IP ban check: banned IPs cannot create accounts
+  if exists (select 1 from public.banned_ips where ip = v_ip) then
+    insert into public.activity_log (actor, name, username, action, description, ip)
+    values (null, 'Unknown', '—', 'security_signup_block', 'Blocked signup from banned IP', v_ip);
+    raise exception 'Signup is not available from this network.';
+  end if;
   select count(*) into recent from public.signup_ips
     where ip = v_ip and at > now() - interval '3 hours';
   if recent >= 2 then
@@ -457,6 +463,50 @@ begin
   end loop;
   insert into public.profiles (user_id, username, email)
   values (new.id, final_name, new.email);
+  -- referral processing (optional at signup): referred gets the code's fixed
+  -- reward once (default 100); referrer gets 75 now + 25/hour of the
+  -- referred's playtime for 2 weeks (paid in app_heartbeat). IPs are limited
+  -- to 2 referrals per code per day and every referral is logged with the IP.
+  declare
+    refcode text; ref record; refcount int;
+  begin
+    refcode := coalesce(new.raw_user_meta_data->>'referral', '');
+    if refcode <> '' then
+      select * into ref from public.referral_codes
+        where code = upper(refcode) and (kind = 'auto' or approved) limit 1;
+      if found then
+        -- IP limit: 2 referrals per IP per code per day (EST)
+        select count(*) into refcount from public.signup_ips si
+          join public.profiles p2 on p2.user_id = si.user_id
+          join public.profiles p3 on p3.referred_by = ref.owner
+          where si.ip = v_ip and p3.referred_at::date = (now() at time zone 'America/New_York')::date;
+        if refcount < 2 then
+          update public.referral_codes set uses = uses + 1 where code = ref.code;
+          -- referred: fixed one-time reward
+          update public.profiles set coins = coins + ref.reward, total_coins_earned = total_coins_earned + ref.reward,
+            referred_by = ref.owner, referred_at = now()
+            where user_id = new.id;
+          insert into public.transactions (user_id, amount, type, description)
+            values (new.id, ref.reward, 'referral', 'Referral welcome bonus (code ' || ref.code || ')');
+          -- referrer: signup bonus
+          update public.profiles set coins = coins + 75, total_coins_earned = total_coins_earned + 75
+            where id = ref.owner;
+          insert into public.transactions (user_id, amount, type, description)
+            values (ref.owner, 75, 'referral', 'Referral signup bonus: ' || final_name);
+          perform public.app_notify(ref.owner, 'referral', 'New member ' || final_name || ' joined with your referral code! +75 coins now, +25/hr of their playtime for 2 weeks');
+          -- log WITH code, referrer and IP
+          insert into public.activity_log (actor, name, username, action, description, target, ip)
+          select new.id, final_name, final_name, 'referral_used',
+            'Account "' || final_name || '" used referral code "' || ref.code || '" — referred +[' || ref.reward || '], referrer @' || (select username from public.profiles where id = ref.owner) || ' +75 signup bonus',
+            final_name, v_ip;
+        else
+          insert into public.activity_log (actor, name, username, action, description, ip)
+          values (null, 'Unknown', final_name, 'referral_ip_limit',
+            'Referral code "' || ref.code || '" skipped — IP ' || v_ip || ' already referred 2 accounts with this code today', v_ip);
+        end if;
+      end if;
+    end if;
+  end;
   return new;
 end $$;
 

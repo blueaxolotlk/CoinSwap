@@ -80,6 +80,15 @@ function awardXp(userId, amount, description) {
 }
 
 // ---------- playtime ----------
+// "1h 5m" when hours, "5m" for just minutes
+function fmtPlaytime(mins) {
+  mins = Math.max(0, Math.round(mins || 0));
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  if (h <= 0) return m + 'm';
+  return h + 'h ' + (m > 0 ? m + 'm' : '').trim();
+}
+
 function playtimeRow(userId, period) {
   let row = D.getTable('playtime').find(r => r.user_id === userId && r.period === period);
   if (!row) row = D.insertRow('playtime', { id: uidPt(userId, period), user_id: userId, period, minutes: 0, ts: D.todayStr() });
@@ -99,20 +108,9 @@ function recordPlaytime(userId, minutes) {
   D.updateProfile(D.getProfileByUser(userId)?.id, {
     total_playtime_minutes: (D.getProfileByUser(userId)?.total_playtime_minutes || 0) + minutes,
   });
-  // interval rewards (today-based)
-  const todayMin = getTotalPlaytimeMinutes(userId, 'today');
-  let reward = 0;
-  for (const [interval, coins] of ECONOMY.playIntervals) {
-    if (todayMin >= interval && !playIntervalClaimed(userId, interval)) {
-      claimPlayInterval(userId, interval);
-      reward += coins;
-    }
-  }
-  if (reward > 0) {
-    awardCoins(userId, { amount: reward, type: 'playtime', description: 'Playtime milestone reward' });
-    awardXp(userId, Math.max(5, Math.round(reward / 2)), 'Playtime milestone');
-  }
-  return reward;
+  // v5.6: playtime rewards come from the SITE heartbeat (server-side, EST
+  // buckets) — recordPlaytime is now only a bookkeeping mirror for offline mode.
+  return 0;
 }
 function claimedRow(userId) {
   let row = D.getTable('playtime').find(r => r.user_id === userId && r.period === 'claimed');
@@ -224,7 +222,7 @@ function checkFirstFriendAchievement(userId) {
 
 // Global namespace for classic-script builds (file:// support).
 window.E = {
-  ECONOMY, computeLevel, xpProgress,
+  ECONOMY, computeLevel, xpProgress, fmtPlaytime,
   awardCoins, debitCoins, getBalance, getTransactions, totalCoinsEarned,
   awardXp, recordPlaytime, getTotalPlaytimeMinutes, getPlaytimeSummary,
   dailyRewardStatus, claimDailyReward,

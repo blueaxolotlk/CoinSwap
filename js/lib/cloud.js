@@ -91,7 +91,7 @@ window.Cloud = {
         display_mode: prof.display_mode || 'name', hide_admin_badge: !!prof.hide_admin_badge,
         status: prof.status || 'active', disguise_as: prof.disguise_as || null,
         cloud_saves: !!prof.cloud_saves, cloud_saves_disabled_at: prof.cloud_saves_disabled_at || null,
-        avatar: prof.avatar || '', total_playtime_minutes: 0,
+        avatar: prof.avatar || '', total_playtime_minutes: prof.total_playtime_minutes || 0, daily_streak: prof.daily_streak || 0,
         total_coins_earned: prof.total_coins_earned || 0, total_games_played: 0,
         settings: { profile_public: true, show_online: true, show_activity: true },
         created_at: prof.created_at || D.nowISO(),
@@ -105,6 +105,7 @@ window.Cloud = {
         disguise_as: prof.disguise_as || null,
         cloud_saves: !!prof.cloud_saves, cloud_saves_disabled_at: prof.cloud_saves_disabled_at || null,
         total_coins_earned: prof.total_coins_earned || 0,
+        total_playtime_minutes: prof.total_playtime_minutes || 0, daily_streak: prof.daily_streak || 0,
       });
     }
 
@@ -636,6 +637,41 @@ Object.assign(window.Cloud, {
     return error ? { error: error.message } : { ok: true };
   },
 
+  // ---------- playtime / notifications / gifts / features / appeals ----------
+  async myPlaytime() {
+    const sb = await this.sb();
+    const { data, error } = await sb.rpc('app_my_playtime');
+    if (error) return null;
+    return data;
+  },
+  async playtimeLeaderboard(period) {
+    const sb = await this.sb();
+    const { data, error } = await sb.rpc('app_playtime_leaderboard', { p_period: period || 'all' });
+    return error ? { error: error.message } : { rows: data || [] };
+  },
+  async deleteNotification(id) {
+    const sb = await this.sb();
+    const { error } = await sb.from('notifications').delete().eq('id', id);
+    return error ? { error: error.message } : { ok: true };
+  },
+  async giftCoins(username, amount) {
+    const sb = await this.sb();
+    const { data, error } = await sb.rpc('app_gift_coins', { p_username: username, p_amount: Math.round(amount) });
+    if (error) return { error: error.message };
+    this._reconcile({ coins: data.coins, xp: null, level: null });
+    return { ok: true, coins: data.coins };
+  },
+  async submitFeature(title, description) {
+    const sb = await this.sb();
+    const { error } = await sb.rpc('app_submit_feature', { p_title: title, p_description: description || '' });
+    return error ? { error: error.message } : { ok: true };
+  },
+  async createAppeal(reason) {
+    const sb = await this.sb();
+    const { error } = await sb.rpc('app_create_appeal', { p_reason: reason || '' });
+    return error ? { error: error.message } : { ok: true };
+  },
+
   // ---------- servers / channels ----------
   async chatCreateServer(title) {
     const sb = await this.sb();
@@ -810,6 +846,11 @@ Object.assign(window.Cloud, {
     const sb = await this.sb();
     const { error } = await sb.rpc('app_delete_announcement_comment', { p_comment_id: commentId });
     return error ? { error: error.message } : { ok: true };
+  },
+  async likeAnnouncementComment(commentId) {
+    const sb = await this.sb();
+    const { data, error } = await sb.rpc('app_like_ann_comment', { p_comment_id: commentId });
+    return error ? { error: error.message } : data;
   },
   async reactAnnouncement(id, emoji) {
     const sb = await this.sb();

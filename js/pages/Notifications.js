@@ -1,4 +1,5 @@
-// Notifications: list, mark read, mark all read.
+// Notifications: list, mark read, mark all read, delete (v5.6).
+// Deleting removes the notification from the site AND the cloud.
 
 CSPages['notifications'] = async function (el) {
   const session = getSessionUser();
@@ -9,7 +10,10 @@ CSPages['notifications'] = async function (el) {
   el.innerHTML = `
     <div class="page-header">
       <div class="page-title">Notifications</div>
-      <button class="btn ghost sm" id="mark-all" ${unread ? '' : 'disabled'}>Mark all read (${unread})</button>
+      <div class="row" style="gap:8px">
+        <button class="btn ghost sm" id="mark-all" ${unread ? '' : 'disabled'}>Mark all read (${unread})</button>
+        <button class="btn danger sm" id="clear-all" ${notifs.length ? '' : 'disabled'}>Delete all</button>
+      </div>
     </div>
     <div class="card" style="padding:0">
       ${notifs.length ? notifs.map(n => `
@@ -19,7 +23,8 @@ CSPages['notifications'] = async function (el) {
             <div class="small ${n.read ? 'muted' : ''}">${n.text}</div>
             <div class="tiny muted">${D.fmtAgo(n.ts)}</div>
           </div>
-          ${n.read ? '' : `<button class="btn ghost sm" data-read="${n.id}">${icon('check', 14)}</button>`}
+          ${n.read ? '' : `<button class="btn ghost sm" data-read="${n.id}" title="Mark read">${icon('check', 14)}</button>`}
+          <button class="btn ghost sm" data-del="${n.id}" title="Delete notification">${icon('x', 14)}</button>
         </div>`).join('')
       : '<div class="empty-state">No notifications yet.</div>'}
     </div>`;
@@ -31,6 +36,36 @@ CSPages['notifications'] = async function (el) {
       window.dispatchEvent(new Event('coinswap:refresh'));
     });
   });
+
+  async function deleteOne(id) {
+    D.deleteNotification(id);
+    // remove from the cloud too (fire and forget)
+    if (window.Cloud) {
+      const cloudId = String(id).replace(/^cn-/, '');
+      if (/^[0-9a-f-]{36}$/i.test(cloudId)) Cloud.deleteNotification(cloudId).catch(() => {});
+    }
+    render(el);
+    window.dispatchEvent(new Event('coinswap:refresh'));
+  }
+
+  el.querySelectorAll('[data-del]').forEach(b => {
+    b.addEventListener('click', () => deleteOne(b.dataset.del));
+  });
+
+  el.querySelector('#clear-all')?.addEventListener('click', async () => {
+    if (!confirm('Delete ALL notifications? This cannot be undone.')) return;
+    for (const n of D.getNotifications(session.id)) {
+      D.deleteNotification(n.id);
+      if (window.Cloud) {
+        const cloudId = String(n.id).replace(/^cn-/, '');
+        if (/^[0-9a-f-]{36}$/i.test(cloudId)) Cloud.deleteNotification(cloudId).catch(() => {});
+      }
+    }
+    toastSuccess('All notifications deleted');
+    render(el);
+    window.dispatchEvent(new Event('coinswap:refresh'));
+  });
+
   el.querySelector('#mark-all')?.addEventListener('click', () => {
     D.markAllRead(session.id);
     toastSuccess('All notifications marked as read');

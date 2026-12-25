@@ -1,4 +1,7 @@
-// Leaderboards: coins earned / XP / level / playtime, all-time (local).
+// Leaderboards: coins earned / XP / level / playtime.
+// v5.6: playtime board gets period filters (All time / Daily / Weekly / Monthly),
+// stored server-side (playtime_days in EST buckets) — "Playtime" = time on the
+// website. Durations show as "2h 5m" / "45m".
 
 CSPages['leaderboards'] = async function (el) {
   const session = getSessionUser();
@@ -12,9 +15,15 @@ CSPages['leaderboards'] = async function (el) {
       <button class="tab" data-cat="level">${icon('zap', 14)} Level</button>
       <button class="tab" data-cat="playtime">${icon('clock', 14)} Playtime</button>
     </div>
+    <div class="tabs tabs-borderless" id="pt-periods" style="display:none">
+      ${['all', 'daily', 'weekly', 'monthly'].map((p, i) => `<button class="tab${i === 0 ? ' active' : ''}" data-period="${p}">${p === 'all' ? 'All time' : p[0].toUpperCase() + p.slice(1)}</button>`).join('')}
+    </div>
     <div class="card" id="lb-list" style="padding:0"></div>`;
 
   let cloudMode = false;
+  let cloudRows = null;
+  let ptRows = null;      // server playtime leaderboard rows for the chosen period
+  let ptPeriod = 'all';
   let followingSet = new Set();
   if (window.Cloud) {
     cloudMode = await Cloud.active();
@@ -27,7 +36,17 @@ CSPages['leaderboards'] = async function (el) {
     }
   }
 
-  function catKey(cat) {
+  async function loadPlaytime(period) {
+    if (!cloudMode) return [];
+    const res = await Cloud.playtimeLeaderboard(period);
+    return res.error ? [] : (res.rows || []);
+  }
+
+  async function catKey(cat) {
+    if (cat === 'playtime' && cloudMode) {
+      if (!ptRows) ptRows = await loadPlaytime(ptPeriod);
+      return ptRows;
+    }
     if (cloudMode && cloudRows) {
       const col = { coins: 'total_coins_earned', xp: 'xp', level: 'level', playtime: 'total_playtime_minutes' }[cat] || 'total_coins_earned';
       return cloudRows.slice().sort((a, b) => (b[col] || 0) - (a[col] || 0));
@@ -35,18 +54,21 @@ CSPages['leaderboards'] = async function (el) {
     return D.getProfilesSorted(cat);
   }
 
-  function draw(cat) {
+  async function draw(cat) {
     const idp = window.EIdentity;
-    let list = catKey(cat).slice(0, 25);
-    // fictional members (owner-created) join the board with inverted friend visibility
-    const viewerName = (D.getProfileByUser(session.id) || {}).username;
-    const fictional = idp ? EIdentity.fictionalForViewer(viewerName).map(f => ({
-      username: f.username, display_name: f.display_name || '', display_mode: 'name',
-      coins: f.coins, xp: f.xp, level: f.level, total_coins_earned: f.coins,
-      total_playtime_minutes: 0, role: 'member', user_id: 'fictional-' + f.id, _fictional: true,
-    })) : [];
-    const col = { coins: 'total_coins_earned', xp: 'xp', level: 'level', playtime: 'total_playtime_minutes' }[cat] || 'total_coins_earned';
-    list = list.concat(fictional).sort((a, b) => (b[col] || 0) - (a[col] || 0)).slice(0, 25);
+    let list = await catKey(cat);
+    const col = { coins: 'total_coins_earned', xp: 'xp', level: 'level', playtime: 'minutes' }[cat] || 'total_coins_earned';
+    if (cat !== 'playtime') {
+      // fictional members (owner-created) join the local boards
+      const viewerName = (D.getProfileByUser(session.id) || {}).username;
+      const fictional = idp ? EIdentity.fictionalForViewer(viewerName).map(f => ({
+        username: f.username, display_name: f.display_name || '', display_mode: 'name',
+        coins: f.coins, xp: f.xp, level: f.level, total_coins_earned: f.coins,
+        total_playtime_minutes: 0, role: 'member', user_id: 'fictional-' + f.id, _fictional: true,
+      })) : [];
+      list = list.concat(fictional);
+    }
+    list = list.slice().sort((a, b) => (b[col] || 0) - (a[col] || 0)).slice(0, 25);
     const el2 = el.querySelector('#lb-list');
     if (!list.length) { el2.innerHTML = '<div class="empty-state">No players yet.</div>'; return; }
     el2.innerHTML = list.map((p, i) => {
@@ -54,12 +76,12 @@ CSPages['leaderboards'] = async function (el) {
       const value = cat === 'coins' ? (p.total_coins_earned || 0).toLocaleString() + ' earned'
         : cat === 'xp' ? (p.xp || 0).toLocaleString() + ' XP'
         : cat === 'level' ? 'Level ' + (p.level || 1)
-        : (p.total_playtime_minutes || 0) + ' min';
-      const isMe = p.user_id === session.id;
+        : E.fmtPlaytime(cat === 'playtime' ? (p.minutes || 0) : (p.total_playtime_minutes || 0));
+      const isMe = p.user_id === session.id || (cat === 'playtime' && p.username === (D.getProfileByUser(session.id) || {}).username);
       const shown = idp ? idp.name(p) : p.username;
       const roleBadge = idp ? idp.roleIcon(p, 12) : '';
       const following = followingSet.has(p.username);
-      const followBtn = cloudMode && !isMe && !p._fictional
+      const followBtn = cloudMode && !isMe && cat !== 'playtime'
         ? (following
           ? `<button class="btn primary sm" data-follow="${p.username}" data-following="1" title="Click to unfollow">${icon('check', 12)} Following</button>`
           : `<button class="btn ghost sm" data-follow="${p.username}" title="Follow ${p.username}">${icon('plus', 12)} Follow</button>`)
@@ -72,49 +94,54 @@ CSPages['leaderboards'] = async function (el) {
         ${followBtn}
       </div>`;
     }).join('');
+    // wire follow buttons
+    el2.querySelectorAll('[data-follow]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const uname = btn.dataset.follow;
+        if (btn.dataset.following) {
+          const res = await Cloud.unfollow(uname);
+          if (res.error) { toastError(res.error); return; }
+          followingSet.delete(uname);
+          draw(cat);
+        } else {
+          const res = await Cloud.follow(uname);
+          if (res.error) { toastError(res.error); return; }
+          followingSet.add(uname);
+          draw(cat);
+        }
+      });
+    });
   }
 
+  let curCat = 'coins';
   el.querySelectorAll('#lb-tabs .tab').forEach(t => {
     t.addEventListener('click', () => {
       el.querySelectorAll('#lb-tabs .tab').forEach(x => x.classList.remove('active'));
       t.classList.add('active');
-      draw(t.dataset.cat);
+      curCat = t.dataset.cat;
+      el.querySelector('#pt-periods').style.display = curCat === 'playtime' ? '' : 'none';
+      if (curCat === 'playtime') ptRows = null;
+      draw(curCat);
+    });
+  });
+  el.querySelectorAll('#pt-periods .tab').forEach(t => {
+    t.addEventListener('click', () => {
+      el.querySelectorAll('#pt-periods .tab').forEach(x => x.classList.remove('active'));
+      t.classList.add('active');
+      ptPeriod = t.dataset.period;
+      ptRows = null;
+      draw('playtime');
     });
   });
 
-  draw('coins');
-  // wire follow buttons (cloud mode only)
-  el.addEventListener('click', async (e) => {
-    const btn = e.target.closest('[data-follow]');
-    if (!btn) return;
-    const uname = btn.dataset.follow;
-    if (btn.dataset.following) {
-      // already following → unfollow
-      const res = await Cloud.unfollow(uname);
-      if (res.error) { toastError(res.error); return; }
-      followingSet.delete(uname);
-      btn.className = 'btn ghost sm';
-      btn.innerHTML = icon('plus', 12) + ' Follow';
-      delete btn.dataset.following;
-      toastSuccess('Unfollowed @' + uname);
-    } else {
-      const res = await Cloud.follow(uname);
-      if (res.error) { toastError(res.error); return; }
-      followingSet.add(uname);
-      btn.className = 'btn primary sm';
-      btn.innerHTML = icon('check', 12) + ' Following';
-      btn.dataset.following = '1';
-      btn.title = 'Click to unfollow';
-      toastSuccess('Now following @' + uname + '!');
-    }
-  });
+  draw(curCat);
   // keep the board fresh (awards reconcile in the background)
   if (cloudMode) {
     const refresher = setInterval(async () => {
       if (!document.contains(el)) { clearInterval(refresher); return; }
-      cloudRows = await Cloud.getProfilesSorted('coins');
-      const active = el.querySelector('#lb-tabs .tab.active');
-      if (active) draw(active.dataset.cat);
+      if (curCat === 'playtime') { ptRows = null; }
+      else cloudRows = await Cloud.getProfilesSorted('coins');
+      draw(curCat);
     }, 8000);
   }
-  }
+  };

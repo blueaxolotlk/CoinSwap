@@ -40,7 +40,7 @@ window.GAME_CATALOG = [
   },
   {
     id: 'g-stickhook', name: 'Stickman Hook', description: 'Swing from point to point like a ragdoll spider. Grab, release, fly.',
-    url: 'games/stickmanhook/index.html', art: 'ball', category: 'Arcade',
+    url: 'games/stickmanhook/index.html', art: 'ball', category: 'Arcade', status: 'maintenance',
     instructions: 'Hold to grab the nearest hook with your rope, release to fly. Chain swings to reach the finish flag.',
     coins: 40, xp: 20,
   },

@@ -185,6 +185,10 @@ function getUnreadCount(userId) {
   return getNotifications(userId).filter(n => !n.read).length;
 }
 function markNotificationRead(id) { updateRow('notifications', id, { read: true }); }
+function deleteNotification(id) {
+  const rows = getTable('notifications').filter(n => n.id !== id);
+  save('notifications', rows);
+}
 function markAllRead(userId) {
   const rows = getNotifications(userId).filter(n => !n.read);
   rows.forEach(n => updateRow('notifications', n.id, { read: true }));
@@ -255,7 +259,7 @@ window.D = {
   getGames, getGame, getActiveGames, recordGameScore, getGameScores, incrementGamesPlayed,
   getShopItems, getShopItem, getInventory, hasItem, addToInventory, equipItem,
   getBalance, getTransactions, addAudit, getAuditLog,
-  getNotifications, getUnreadCount, markNotificationRead, markAllRead, notify,
+  getNotifications, getUnreadCount, markNotificationRead, deleteNotification, markAllRead, notify,
   getFriendRows, getFriends, getPendingRequests, getSentRequests,
   sendFriendRequest, respondFriendRequest, removeFriend,
   getListings, getListing, getUserListings, getOrders, getUserOrders,

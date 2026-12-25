@@ -41,6 +41,7 @@ CSPages['admin'] = async function (el) {
       <button class="tab" data-tab="items">Shop items</button>
       <button class="tab" data-tab="roles">Roles</button>
       <button class="tab" data-tab="submissions">Submissions</button>
+      <button class="tab" data-tab="moderation">Moderation</button>
       <button class="tab" data-tab="reports">Reports</button>
     </div>
     <div id="admin-body"></div>`;
@@ -173,8 +174,9 @@ CSPages['admin'] = async function (el) {
       if (hoursStr === null) return;
       const hours = hoursStr.trim() === '' ? null : parseInt(hoursStr);
       if (hoursStr.trim() !== '' && !Number.isFinite(hours)) { toastError('Invalid duration'); return; }
-      const reason = prompt('Reason (shown to the user):') || '';
-      const res = await Cloud.punish(username, type, reason, hours);
+      const reason = prompt('Reason — the user will SEE this when they try to use Coin Swap:') || '';
+      if (!reason.trim()) { toastError('A reason is required'); return; }
+      const res = await Cloud.punish(username, type, reason.trim(), hours);
       if (res.error) { toastError(res.error); return; }
       toastSuccess((type === 'ban' ? 'Banned' : 'Muted') + ' @' + username + (hours ? ' for ' + hours + 'h' : ' permanently'));
       modal.querySelector('[data-close]').click();
@@ -676,12 +678,14 @@ CSPages['admin'] = async function (el) {
     });
   }
 
-  // ---------------- game submissions ----------------
+  // ---------------- game + feature submissions ----------------
   async function drawSubmissions() {
     const client = await getSupabase();
     if (!client) { body.innerHTML = '<div class="empty-state">Online mode required.</div>'; return; }
-    const status = drawSubmissions._status || 'pending';
-    const { data, error } = await client.rpc('app_list_submissions', { p_status: status });
+    const status = drawSubmissions._status || '';
+    const kind = drawSubmissions._kind || '';
+    const search = drawSubmissions._search || '';
+    const { data, error } = await client.rpc('app_list_submissions', { p_status: status, p_kind: kind, p_search: search });
     if (error) { body.innerHTML = `<div class="empty-state">${adminEsc(error.message)}</div>`; return; }
     const rewardCfg = await Cloud.getConfig('submission_reward');
     const reward = rewardCfg || 750;
@@ -693,8 +697,19 @@ CSPages['admin'] = async function (el) {
           <button class="btn ghost sm" id="reward-save">Change reward</button>
         </div>
       </div></div>
-      <div class="row mb16" style="gap:8px">
-        ${['pending','approved','rejected','dismissed'].map(s => `<button class="btn sm ${s === status ? 'primary' : 'ghost'}" data-sub-status="${s}">${s}</button>`).join('')}
+      <div class="row mb8" style="gap:8px;align-items:center">
+        <input class="input" id="sub-search" placeholder="Search submissions…" value="${adminEsc(search)}" style="max-width:260px">
+        <div class="grow"></div>
+        <span class="tiny muted" style="margin-right:2px">Type:</span>
+        <select class="select" id="sub-kind" style="max-width:150px">
+          <option value="">All</option>
+          <option value="game" ${kind === 'game' ? 'selected' : ''}>Games</option>
+          <option value="feature" ${kind === 'feature' ? 'selected' : ''}>Features</option>
+        </select>
+        <button class="btn ${status || kind || search ? 'primary' : 'ghost'} sm" id="sub-funnel" title="Filters" style="padding:6px 10px">${icon('funnel', 14)}</button>
+      </div>
+      <div class="row mb16" style="gap:8px" id="sub-status-row" style="display:none">
+        ${['', 'pending', 'approved', 'rejected', 'dismissed'].map(s => `<button class="btn sm ${s === status ? 'primary' : 'ghost'}" data-sub-status="${s}">${s || 'All statuses'}</button>`).join('')}
       </div>
       ${(data || []).length === 0 ? '<div class="empty-state">Nothing here.</div>' : (data || []).map(s => `
         <div class="card mb8" style="padding:12px">
@@ -713,6 +728,16 @@ CSPages['admin'] = async function (el) {
           </div>
         </div>`).join('')}`;
     body.querySelectorAll('[data-sub-status]').forEach(b => b.addEventListener('click', () => { drawSubmissions._status = b.dataset.subStatus; drawSubmissions(); }));
+    body.querySelector('#sub-search').addEventListener('input', (() => {
+      let t;
+      return (e) => { clearTimeout(t); t = setTimeout(() => { drawSubmissions._search = e.target.value.trim(); drawSubmissions(); }, 300); };
+    })());
+    body.querySelector('#sub-kind').addEventListener('change', (e) => { drawSubmissions._kind = e.target.value; drawSubmissions(); });
+    body.querySelector('#sub-funnel').addEventListener('click', () => {
+      const row = body.querySelector('#sub-status-row');
+      row.style.display = row.style.display === 'none' ? '' : 'none';
+    });
+    body.querySelector('#sub-status-row').style.display = 'none';
     const rewardSave = body.querySelector('#reward-save');
     if (rewardSave) rewardSave.addEventListener('click', async () => {
       const v = parseInt(body.querySelector('#reward-new').value);
@@ -733,12 +758,65 @@ CSPages['admin'] = async function (el) {
     }));
   }
 
+  // ---------------- moderation: IP bans + appeals ----------------
+  async function drawModeration() {
+    const client = await getSupabase();
+    if (!client) { body.innerHTML = '<div class="empty-state">Online mode required.</div>'; return; }
+    const [ips, appeals] = await Promise.all([
+      client.rpc('app_admin_list_banned_ips'),
+      client.rpc('app_list_appeals'),
+    ]);
+    const ipRows = ips.data || [];
+    const appealRows = (appeals.data || []).filter(a => a.status === 'pending');
+    body.innerHTML = `
+      <div class="card mb16" style="padding:12px">
+        <h3 style="margin:0 0 .5rem">${icon('lock', 15)} Banned IPs</h3>
+        <p class="tiny muted">Banned IPs cannot create new accounts. Ban the IP of someone from the Activity log (each log row shows the IP when known).</p>
+        <div class="row mb8" style="gap:6px;flex-wrap:wrap">
+          <input class="input" id="banip-ip" placeholder="IP address (e.g. 203.0.113.4)" style="max-width:220px">
+          <input class="input" id="banip-reason" placeholder="Reason" style="max-width:260px">
+          <button class="btn danger sm" id="banip-go">Ban IP</button>
+        </div>
+        ${ipRows.length ? ipRows.map(r => `<div class="row-between" style="padding:6px 0;border-bottom:1px solid var(--border)"><span class="small mono">${adminEsc(r.ip)}</span><span class="tiny muted grow" style="margin-left:10px">${adminEsc(r.reason || '')}</span><button class="btn ghost tiny" data-unban="${adminEsc(r.ip)}">Unban</button></div>`).join('') : '<div class="tiny muted">No banned IPs.</div>'}
+      </div>
+      <div class="card mb16" style="padding:12px">
+        <h3 style="margin:0 0 .5rem">${icon('shield', 15)} Appeals (${appealRows.length} pending)</h3>
+        ${appealRows.length ? appealRows.map(a => `<div class="card mb8" style="padding:10px">
+          <div class="row-between"><b class="small">@${adminEsc(a.username)}</b><span class="badge rare">${adminEsc(a.punishment_type)}</span></div>
+          <p class="small muted" style="margin:.3rem 0">${adminEsc(a.reason)}</p>
+          <div class="row" style="gap:6px">
+            <input class="input appeal-note" placeholder="Note to the user (optional)" style="max-width:280px">
+            <button class="btn primary tiny" data-appeal="${a.id}" data-act="accepted">Accept</button>
+            <button class="btn ghost tiny" data-appeal="${a.id}" data-act="denied">Deny</button>
+          </div>
+        </div>`).join('') : '<div class="tiny muted">No pending appeals.</div>'}
+      </div>`;
+    body.querySelector('#banip-go').addEventListener('click', async () => {
+      const ip = body.querySelector('#banip-ip').value.trim();
+      if (!ip) { toastError('Enter an IP'); return; }
+      const { error } = await client.rpc('app_admin_ban_ip', { p_ip: ip, p_reason: body.querySelector('#banip-reason').value.trim() });
+      if (error) { toastError(error.message); return; }
+      toastSuccess('IP banned'); drawModeration();
+    });
+    body.querySelectorAll('[data-unban]').forEach(b => b.addEventListener('click', async () => {
+      const { error } = await client.rpc('app_admin_unban_ip', { p_ip: b.dataset.unban });
+      if (error) { toastError(error.message); return; }
+      toastSuccess('IP unbanned'); drawModeration();
+    }));
+    body.querySelectorAll('[data-appeal]').forEach(b => b.addEventListener('click', async () => {
+      const note = b.closest('.card').querySelector('.appeal-note').value.trim();
+      const { error } = await client.rpc('app_resolve_appeal', { p_id: Number(b.dataset.appeal), p_action: b.dataset.act, p_note: note });
+      if (error) { toastError(error.message); return; }
+      toastSuccess('Appeal ' + b.dataset.act); drawModeration();
+    }));
+  }
+
   // ---------------- tab wiring ----------------
   const drawers = {
     users: drawUsers, log: drawLog, lockdown: drawLockdown,
     referrals: drawReferrals, owner: drawOwner,
     games: drawGames, items: drawItems, reports: drawReports,
-    roles: drawRoles, submissions: drawSubmissions,
+    roles: drawRoles, submissions: drawSubmissions, moderation: drawModeration,
   };
   el.querySelectorAll('#admin-tabs .tab').forEach(t => {
     t.addEventListener('click', () => {

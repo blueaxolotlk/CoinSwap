@@ -96,7 +96,15 @@ async function handleRoute() {
     const mute = list.find(p => p.type === 'mute');
     if (ban) {
       const when = ban.permanent ? 'permanently' : ('until ' + new Date(ban.expires_at).toLocaleString());
-      document.body.innerHTML = '<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0a0c11;color:#edf0f6;font-family:sans-serif"><div style="text-align:center;max-width:420px;padding:24px"><h1>Account suspended</h1><p>Your account has been banned ' + when + '.</p><p style="opacity:.6">' + (ban.reason || 'No reason given') + '</p><p style="opacity:.4;font-size:12px">If you believe this is a mistake, contact the site owner.</p></div></div>';
+      document.body.innerHTML = '<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0a0c11;color:#edf0f6;font-family:sans-serif"><div style="text-align:center;max-width:420px;padding:24px"><h1>Account suspended</h1><p>Your account has been banned ' + when + '.</p><p style="opacity:.6">Reason: ' + (ban.reason || 'No reason given') + '</p><div id="appeal-area" style="margin-top:14px;text-align:left"><label class="tiny" style="opacity:.7">Think this is a mistake? Appeal it:</label><textarea id="appeal-text" rows="3" style="width:100%;margin-top:4px;border-radius:8px;background:#141822;color:#edf0f6;border:1px solid #2a3140;padding:8px" maxlength="1000" placeholder="Explain why the ban should be reduced or removed…"></textarea><button id="appeal-send" style="margin-top:6px;background:#f2b63c;color:#241a00;border:0;border-radius:8px;padding:8px 14px;font-weight:700;cursor:pointer">Submit appeal</button><div id="appeal-status" class="tiny" style="opacity:.6;margin-top:4px"></div></div><p style="opacity:.4;font-size:12px">If you believe this is a mistake, contact the site owner.</p></div></div>';
+      document.getElementById('appeal-send')?.addEventListener('click', async () => {
+        const txt = document.getElementById('appeal-text').value.trim();
+        if (!txt) { document.getElementById('appeal-status').textContent = 'Write a reason first.'; return; }
+        try {
+          const res = await Cloud.createAppeal(txt);
+          document.getElementById('appeal-status').textContent = res.error ? ('Error: ' + res.error) : 'Appeal submitted — an admin will review it.';
+        } catch (e) { document.getElementById('appeal-status').textContent = 'Appeal failed — try again later.'; }
+      });
       throw new Error('banned');
     }
     if (mute) {
@@ -175,8 +183,14 @@ window.openProfilePopup = function (username, opts) {
         <div>${p.followers || 0} followers</div><div>joined ${p.created_at ? new Date(p.created_at).toLocaleDateString() : '—'}</div>
       </div>
       ${equipped.length ? '<div class="tiny muted mb8">Wearing: ' + equipped.map(chatEsc).join(', ') + '</div>' : ''}
+      ${isMe ? '' : `<div class="field mt8" id="pop-gift-row" style="display:none">
+        <label>Gift coins to @${chatEsc(username)}</label>
+        <div class="row" style="gap:6px"><input class="input" id="pop-gift" type="number" min="5" max="10000" placeholder="Amount (min 5)">
+        <button class="btn primary sm" id="pop-gift-send">${icon('gift', 13)}</button></div>
+        <div class="tiny muted mt4">Gifts are final — the coins move instantly.</div></div>`}
       <div class="row" style="gap:6px;flex-wrap:wrap">
         ${isMe ? '' : `<button class="btn primary sm" id="pop-dm">${icon('chat', 13)} Message</button>`}
+        ${isMe ? '' : `<button class="btn ghost sm" id="pop-gift-btn">${icon('gift', 13)} Gift coins</button>`}
         ${isMe ? '' : `<button class="btn ghost sm" id="pop-friend">${icon('users', 13)} Friend</button>`}
         ${isMe ? '' : `<button class="btn ghost sm" id="pop-follow">${icon('star', 13)} Follow</button>`}
         <a class="btn ghost sm" href="#/profile" id="pop-profile">${icon('user', 13)} Full profile</a>
@@ -207,6 +221,19 @@ window.openProfilePopup = function (username, opts) {
     }
     card.querySelector('#pop-send')?.addEventListener('click', sendPrefill);
     card.querySelector('#pop-msg')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') sendPrefill(); });
+    card.querySelector('#pop-gift-btn')?.addEventListener('click', () => {
+      card.querySelector('#pop-gift-row').style.display = '';
+      card.querySelector('#pop-gift').focus();
+    });
+    card.querySelector('#pop-gift-send')?.addEventListener('click', async () => {
+      const amt = Math.round(Number(card.querySelector('#pop-gift').value) || 0);
+      if (amt < 5) { toastError('Minimum gift is 5 coins'); return; }
+      const res = await Cloud.giftCoins(username, amt);
+      if (res.error) { toastError(res.error); return; }
+      toastSuccess(`Gifted ${amt} coins to @${username}!`);
+      updateCoins();
+      ov.remove();
+    });
     card.querySelector('#pop-friend')?.addEventListener('click', async () => {
       const res = await Cloud.friendRequest(username);
       toast(res.ok ? 'Friend request sent' : (res.error || 'Failed'));
@@ -302,15 +329,29 @@ document.addEventListener('click', (e) => {
 // ============================================================
 // v5: website-wide playtime — 1 minute credited per 60s of visible tab.
 // Sent via the heartbeat RPC (p_minutes, server clamps to 5/min).
+// Playtime IS time on the website (games included, nothing extra for games).
 // ============================================================
 (function sitePlaytime() {
   let pendingMinutes = 0;
   setInterval(() => {
-    if (!document.hidden && getSessionUser()) pendingMinutes++;
+    if (!document.hidden && getSessionUser()) {
+      pendingMinutes++;
+      // mirror into the local profile ONLY in offline mode — online, the
+      // server heartbeat is the source of truth and pull() syncs it down
+      try {
+        const u = getSessionUser();
+        const p = u && D.getProfileByUser(u.id);
+        if (p && !(window.Cloud && Cloud._pid)) D.updateProfile(p.id, { total_playtime_minutes: (p.total_playtime_minutes || 0) + 1 });
+      } catch (e) {}
+    }
   }, 60000);
   window.__takePendingPlaytime = function () {
     const m = Math.min(5, pendingMinutes);
     pendingMinutes = 0;
     return m;
   };
+  // presence: switch sleeping <-> online immediately on tab visibility change
+  document.addEventListener('visibilitychange', () => {
+    if (window.V4 && getSessionUser()) V4.heartbeat();
+  });
 })();
