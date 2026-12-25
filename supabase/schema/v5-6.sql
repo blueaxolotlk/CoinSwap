@@ -530,3 +530,18 @@ returns json language sql security definer set search_path = public as $$
 $$;
 revoke execute on function public.app_list_announcement_comments(bigint) from public, anon;
 grant execute on function public.app_list_announcement_comments(bigint) to authenticated;
+
+-- ---------- 14) streak leaderboard ----------
+create or replace function public.app_streak_leaderboard()
+returns json language sql security definer set search_path = public as $$
+  select coalesce(json_agg(row_to_json(t)), '[]'::json) from (
+    select username, display_name, display_mode, role, hide_admin_badge, avatar,
+      daily_streak as streak
+    from public.profiles
+    where daily_streak > 0
+    order by daily_streak desc, last_daily desc nulls last
+    limit 25
+  ) t;
+$$;
+revoke execute on function public.app_streak_leaderboard() from public, anon;
+grant execute on function public.app_streak_leaderboard() to authenticated;

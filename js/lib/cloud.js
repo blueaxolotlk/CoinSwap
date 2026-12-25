@@ -649,6 +649,11 @@ Object.assign(window.Cloud, {
     const { data, error } = await sb.rpc('app_playtime_leaderboard', { p_period: period || 'all' });
     return error ? { error: error.message } : { rows: data || [] };
   },
+  async streakLeaderboard() {
+    const sb = await this.sb();
+    const { data, error } = await sb.rpc('app_streak_leaderboard');
+    return error ? { error: error.message } : { rows: data || [] };
+  },
   async deleteNotification(id) {
     const sb = await this.sb();
     const { error } = await sb.from('notifications').delete().eq('id', id);

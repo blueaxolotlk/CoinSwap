@@ -14,6 +14,7 @@ CSPages['leaderboards'] = async function (el) {
       <button class="tab" data-cat="xp">${icon('star', 14)} XP</button>
       <button class="tab" data-cat="level">${icon('zap', 14)} Level</button>
       <button class="tab" data-cat="playtime">${icon('clock', 14)} Playtime</button>
+      <button class="tab" data-cat="streak">${icon('flame', 14)} Streak</button>
     </div>
     <div class="tabs tabs-borderless" id="pt-periods" style="display:none">
       ${['all', 'daily', 'weekly', 'monthly'].map((p, i) => `<button class="tab${i === 0 ? ' active' : ''}" data-period="${p}">${p === 'all' ? 'All time' : p[0].toUpperCase() + p.slice(1)}</button>`).join('')}
@@ -23,6 +24,7 @@ CSPages['leaderboards'] = async function (el) {
   let cloudMode = false;
   let cloudRows = null;
   let ptRows = null;      // server playtime leaderboard rows for the chosen period
+  let streakRows = null;  // server streak leaderboard rows
   let ptPeriod = 'all';
   let followingSet = new Set();
   if (window.Cloud) {
@@ -42,10 +44,20 @@ CSPages['leaderboards'] = async function (el) {
     return res.error ? [] : (res.rows || []);
   }
 
+  async function loadStreaks() {
+    if (!cloudMode) return [];
+    const res = await Cloud.streakLeaderboard();
+    return res.error ? [] : (res.rows || []);
+  }
+
   async function catKey(cat) {
     if (cat === 'playtime' && cloudMode) {
       if (!ptRows) ptRows = await loadPlaytime(ptPeriod);
       return ptRows;
+    }
+    if (cat === 'streak' && cloudMode) {
+      if (!streakRows) streakRows = await loadStreaks();
+      return streakRows;
     }
     if (cloudMode && cloudRows) {
       const col = { coins: 'total_coins_earned', xp: 'xp', level: 'level', playtime: 'total_playtime_minutes' }[cat] || 'total_coins_earned';
@@ -57,8 +69,8 @@ CSPages['leaderboards'] = async function (el) {
   async function draw(cat) {
     const idp = window.EIdentity;
     let list = await catKey(cat);
-    const col = { coins: 'total_coins_earned', xp: 'xp', level: 'level', playtime: 'minutes' }[cat] || 'total_coins_earned';
-    if (cat !== 'playtime') {
+    const col = { coins: 'total_coins_earned', xp: 'xp', level: 'level', playtime: 'minutes', streak: 'streak' }[cat] || 'total_coins_earned';
+    if (cat !== 'playtime' && cat !== 'streak') {
       // fictional members (owner-created) join the local boards
       const viewerName = (D.getProfileByUser(session.id) || {}).username;
       const fictional = idp ? EIdentity.fictionalForViewer(viewerName).map(f => ({
@@ -76,8 +88,9 @@ CSPages['leaderboards'] = async function (el) {
       const value = cat === 'coins' ? (p.total_coins_earned || 0).toLocaleString() + ' earned'
         : cat === 'xp' ? (p.xp || 0).toLocaleString() + ' XP'
         : cat === 'level' ? 'Level ' + (p.level || 1)
+        : cat === 'streak' ? (p.streak || 0) + ' day' + ((p.streak || 0) === 1 ? '' : 's')
         : E.fmtPlaytime(cat === 'playtime' ? (p.minutes || 0) : (p.total_playtime_minutes || 0));
-      const isMe = p.user_id === session.id || (cat === 'playtime' && p.username === (D.getProfileByUser(session.id) || {}).username);
+      const isMe = p.user_id === session.id || ((cat === 'playtime' || cat === 'streak') && p.username === (D.getProfileByUser(session.id) || {}).username);
       const shown = idp ? idp.name(p) : p.username;
       const roleBadge = idp ? idp.roleIcon(p, 12) : '';
       const following = followingSet.has(p.username);
@@ -140,6 +153,7 @@ CSPages['leaderboards'] = async function (el) {
     const refresher = setInterval(async () => {
       if (!document.contains(el)) { clearInterval(refresher); return; }
       if (curCat === 'playtime') { ptRows = null; }
+      else if (curCat === 'streak') { streakRows = null; }
       else cloudRows = await Cloud.getProfilesSorted('coins');
       draw(curCat);
     }, 8000);
