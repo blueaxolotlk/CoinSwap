@@ -150,6 +150,8 @@ CSPages['admin'] = async function (el) {
       <div class="field"><label>Recent transactions</label>
         <div class="stack tiny" style="max-height:110px;overflow:auto;background:var(--bg-2);border-radius:8px;padding:6px 10px">${(d.transactions || []).map(t => `<div>${adminEsc(t.ts && String(t.ts).slice(0, 10))} · ${t.amount > 0 ? '+' : ''}${t.amount} · ${adminEsc(t.type)} · ${adminEsc(t.description || '')}</div>`).join('') || '<span class=\'muted\'>none</span>'}</div></div>
       <div class="field"><label>Conversations: ${(d.chat_spaces || []).map(s => s.kind).join(', ') || 'none'}</label></div>
+      <div class="field"><label>Associated IPs</label>
+        <div id="md-ips" class="stack tiny" style="max-height:130px;overflow:auto;background:var(--bg-2);border-radius:8px;padding:6px 10px">Loading…</div></div>
       <div class="card mb8" style="padding:10px">
         <b class="small">Moderation</b>
         <div class="row mt8" style="gap:6px;flex-wrap:wrap">
@@ -184,6 +186,24 @@ CSPages['admin'] = async function (el) {
     }
     modal.querySelector('#md-ban').addEventListener('click', () => moderate('ban'));
     modal.querySelector('#md-mute').addEventListener('click', () => moderate('mute'));
+    // associated IPs: playtime per IP, last access, how many users share it
+    Cloud.adminUserIps(p.id).then(res => {
+      const box = modal.querySelector('#md-ips');
+      if (!box) return;
+      if (res.error) { box.innerHTML = '<span class="muted">' + adminEsc(res.error) + '</span>'; return; }
+      const rows = res.rows || [];
+      if (!rows.length) { box.innerHTML = '<span class="muted">No IPs recorded yet (fills in as they play)</span>'; return; }
+      box.innerHTML = rows.map(r => {
+        const sec = r.seconds || 0;
+        const hrs = Math.floor(sec / 3600), mins = Math.round((sec % 3600) / 60);
+        return `<div style="display:flex;gap:10px;align-items:center;padding:2px 0;border-bottom:1px solid rgba(255,255,255,.05)">
+          <span class="mono">${adminEsc(r.ip)}</span>
+          <span class="muted">${hrs}h ${mins}m</span>
+          <span class="muted">last: ${new Date(r.last_seen).toLocaleString()}</span>
+          <span class="badge ${r.users_on_ip > 1 ? 'rare' : 'muted'}" style="margin-left:auto">${r.users_on_ip} user${r.users_on_ip === 1 ? '' : 's'} on this IP</span>
+        </div>`;
+      }).join('');
+    });
     const manageBtn = modal.querySelector('#md-manage');
     if (manageBtn) manageBtn.addEventListener('click', () => punishmentsModal(username));
     const setpass = modal.querySelector('#md-setpass');

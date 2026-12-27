@@ -375,6 +375,7 @@ CSPages['settings'] = async function (el) {
     ['notifications', 'bell', 'Notifications'],
     ['appearance', 'sparkles', 'Appearance'],
     ['safety', 'ghost', 'Disguises & Safety'],
+    ['security', 'shield', 'Security'],
     ['chat', 'chat', 'Chat'],
     ['games', 'games', 'Games'],
     ['sound', 'zap', 'Sound'],
@@ -382,7 +383,8 @@ CSPages['settings'] = async function (el) {
     ['data', 'backpack', 'Data & Storage'],
     ['access', 'sliders', 'Accessibility'],
   ];
-  let curTab = localStorage.getItem('v5.settingsTab') || 'presence';
+  const VALID_TABS = TABS.map(t => t[0]);
+  let curTab = VALID_TABS.includes(localStorage.getItem('v5.settingsTab')) ? localStorage.getItem('v5.settingsTab') : 'presence';
 
   el.innerHTML = `
     <div class="page-header"><div class="page-title">Settings</div></div>
@@ -397,14 +399,55 @@ CSPages['settings'] = async function (el) {
     localStorage.setItem('v5.settingsTab', tab);
     el.querySelectorAll('#settings-tabs .tab').forEach(t => t.classList.toggle('active', t.dataset.stab === tab));
     curTab = tab;
-    ({
-      presence: drawPresence, account: drawAccount, privacy: drawPrivacy,
-      notifications: drawNotifications, appearance: drawAppearance,
-      safety: drawSafety, chat: drawChat, games: drawGames,
-      sound: drawSound, cloud: drawCloud, data: drawData, access: drawAccess,
-    })[tab]();
+  const TAB_FNS = {
+    presence: drawPresence, account: drawAccount, privacy: drawPrivacy,
+    notifications: drawNotifications, appearance: drawAppearance,
+    safety: drawSafety, security: drawSecurity, chat: drawChat, games: drawGames,
+    sound: drawSound, cloud: drawCloud, data: drawData, access: drawAccess,
+  };
+  (TAB_FNS[tab] || drawPresence)();
   }
   el.querySelectorAll('#settings-tabs .tab').forEach(t => t.addEventListener('click', () => drawTab(t.dataset.stab)));
+
+  // ============ SECURITY ============
+  async function drawSecurity() {
+    body.innerHTML = `
+      <div class="card mb16" style="padding:12px">
+        <h3 style="margin:0 0 .5rem">${icon('shield', 15)} Security question</h3>
+        <p class="tiny muted mb8">Used to verify your identity if you lose access. Pick a question only you can answer.</p>
+        <div class="field"><label>Question</label><input class="input" id="sec-q" style="max-width:340px" placeholder="e.g. What was my first pet's name?"></div>
+        <div class="field"><label>Answer</label><input class="input" id="sec-a" style="max-width:340px"></div>
+        <button class="btn primary sm" id="sec-save">Save security question</button>
+        <div id="sec-current" class="tiny muted mt8"></div>
+      </div>
+      <div class="card mb16" style="padding:12px">
+        <h3 style="margin:0 0 .5rem">${icon('clock', 15)} Login history</h3>
+        <p class="tiny muted mb8">Every sign-in to your account, with time and IP address.</p>
+        <div id="sec-history" class="small muted">Loading…</div>
+      </div>`;
+    body.querySelector('#sec-save').addEventListener('click', async () => {
+      const q = body.querySelector('#sec-q').value.trim();
+      const a = body.querySelector('#sec-a').value.trim();
+      if (!q || !a) { toastError('Fill in both the question and the answer'); return; }
+      const res = await Cloud.setSecurityQuestion(q, a);
+      if (res.error) { toastError(res.error); return; }
+      toastSuccess('Security question saved');
+      body.querySelector('#sec-current').textContent = 'Saved: ' + q;
+    });
+    const res = await Cloud.myAuthEvents();
+    const box = body.querySelector('#sec-history');
+    if (res.error) { box.innerHTML = '<span class="tiny muted">Login history needs online mode.</span>'; return; }
+    const rows = res.rows || [];
+    if (!rows.length) { box.innerHTML = '<span class="tiny muted">No logins recorded yet — it will fill in as you sign in.</span>'; return; }
+    box.innerHTML = rows.map(ev =>
+      `<div class="row" style="gap:10px;padding:.35rem 0;border-bottom:1px solid rgba(255,255,255,.05)">
+        <span class="badge ${ev.kind === 'login' ? 'active' : 'muted'}">${ev.kind}</span>
+        <span class="mono tiny">${ev.ip || '—'}</span>
+        <span class="tiny muted" style="margin-left:auto">${new Date(ev.created_at).toLocaleString()}</span>
+      </div>`).join('');
+    const prof = D.getProfileByUser(getSessionUser()?.id);
+    if (prof && prof.security_question) body.querySelector('#sec-current').textContent = 'Saved: ' + prof.security_question;
+  }
 
   // ============ PRESENCE ============
   function drawPresence() {
@@ -469,9 +512,14 @@ CSPages['settings'] = async function (el) {
       </div>
       <div class="card mb16" style="padding:12px;border-color:rgba(248,113,113,.4)">
         <h3 style="margin:0 0 .5rem;color:#f87171">${icon('x', 15)} Danger zone</h3>
-        <p class="tiny muted">Deleting your account permanently removes your profile, coins, inventory, achievements and messages. This cannot be undone.</p>
-        <div class="field"><label>Confirm with your password</label><input class="input" type="password" id="del-confirm" style="max-width:280px"></div>
-        <button class="btn danger sm" id="del-account">Delete my account forever</button>
+        <p class="tiny muted mb8">Every action here requires your password. These cannot be undone.</p>
+        <div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end">
+          <div class="field" style="margin:0"><label>Your password</label><input class="input" type="password" id="dz-pw" style="max-width:280px" placeholder="Verify your password"></div>
+          <button class="btn ghost sm" id="dz-reset">Reset my account</button>
+          <button class="btn ghost sm" id="dz-revoke">Sign out everywhere</button>
+          <button class="btn danger sm" id="dz-delete">Delete my account forever</button>
+        </div>
+        <p class="tiny muted mt8"><b>Reset</b> wipes coins, XP, streaks, inventory and saves but keeps your username, display name and role. <b>Sign out everywhere</b> ends every active session on all devices. <b>Delete</b> permanently removes everything.</p>
       </div>`;
     body.querySelector('#pw-save').addEventListener('click', async () => {
       const cur = body.querySelector('#pw-cur').value;
@@ -482,8 +530,41 @@ CSPages['settings'] = async function (el) {
       body.querySelector('#pw-cur').value = ''; body.querySelector('#pw-new').value = '';
       toastSuccess('Password changed!');
     });
-    body.querySelector('#del-account').addEventListener('click', async () => {
-      const pw = body.querySelector('#del-confirm').value;
+    // danger zone helpers — password verification via re-authentication
+    async function dzVerify() {
+      const pw = body.querySelector('#dz-pw')?.value || '';
+      if (!pw) { toastError('Enter your password first'); return null; }
+      const sb = await getSupabase();
+      if (!sb) { toastError('Online mode required'); return null; }
+      const u = await sb.auth.getUser();
+      if (!u || !u.data || !u.data.user) { toastError('Not signed in'); return null; }
+      const { error } = await sb.auth.signInWithPassword({ email: u.data.user.email, password: pw });
+      if (error) { toastError('Password is incorrect'); return null; }
+      return sb;
+    }
+    body.querySelector('#dz-reset').addEventListener('click', async () => {
+      if (!(await confirmDialog('<b>Reset your account?</b><br>All coins, XP, streaks, inventory, saves and playtime will be wiped.<br>Your username, display name and role are kept.'))) return;
+      const sb = await dzVerify();
+      if (!sb) return;
+      const res = await Cloud.resetAccount();
+      if (res.error) { toastError(res.error); return; }
+      toastSuccess('Account reset. Reloading…');
+      setTimeout(() => location.reload(), 1200);
+    });
+    body.querySelector('#dz-revoke').addEventListener('click', async () => {
+      if (!(await confirmDialog('<b>Sign out of ALL devices?</b><br>Every active session (including this one) will be signed out.'))) return;
+      const sb = await dzVerify();
+      if (!sb) return;
+      const res = await Cloud.revokeSessions();
+      if (res.error) { toastError(res.error); return; }
+      localStorage.setItem('v5.sessionEpoch', String(res.epoch ?? -1));
+      await sb.auth.signOut();
+      localStorage.removeItem('coinswap.v2.session');
+      toastSuccess('All sessions revoked. Signing out…');
+      setTimeout(() => location.reload(), 1200);
+    });
+    body.querySelector('#dz-delete').addEventListener('click', async () => {
+      const pw = body.querySelector('#dz-pw').value;
       if (!pw) { toastError('Enter your password to confirm'); return; }
       if (!confirm('Delete your account FOREVER? Everything is lost. This is your last warning.')) return;
       const res = await Cloud.deleteSelf(pw);

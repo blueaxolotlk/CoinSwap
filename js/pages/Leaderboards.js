@@ -55,7 +55,9 @@ CSPages['leaderboards'] = async function (el) {
       if (!ptRows) ptRows = await loadPlaytime(ptPeriod);
       return ptRows;
     }
-    if (cat === 'streak' && cloudMode) {
+    if (cat === 'streak') {
+      // streak is server-only data — never fall back to the local cache
+      if (!cloudMode) return [];
       if (!streakRows) streakRows = await loadStreaks();
       return streakRows;
     }

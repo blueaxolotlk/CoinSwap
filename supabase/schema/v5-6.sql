@@ -73,7 +73,10 @@ begin
     end loop;
     update public.profiles set referral_paid_minutes = paidm where id = me;
   end if;
-  return json_build_object('ok', true);
+  return json_build_object('ok', true,
+    'today_minutes', coalesce((select minutes from public.playtime_days where user_id = me and day = today), 0),
+    'total_minutes', (select total_playtime_minutes from public.profiles where id = me),
+    'streak', (select daily_streak from public.profiles where id = me));
 end $$;
 
 -- my playtime summary (EST buckets)

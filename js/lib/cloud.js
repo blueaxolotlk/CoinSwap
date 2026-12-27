@@ -109,6 +109,25 @@ window.Cloud = {
       });
     }
 
+    // playtime + streak: seed the local cache from the SERVER so playtime and
+    // daily streak are correct on any device (Supabase is the source of truth)
+    try {
+      const pt = await this.myPlaytime();
+      if (pt && !pt.error) {
+        for (const [period, minutes] of [['today', pt.today], ['week', pt.week], ['all', pt.all]]) {
+          if (typeof minutes !== 'number') continue;
+          const row = D.getTable('playtime').find(r => r.user_id === u.id && r.period === period);
+          if (row) D.updateRow('playtime', row.id, { minutes });
+          else D.insertRow('playtime', { id: D.uidPrefixed('ptd'), user_id: u.id, period, minutes });
+        }
+      }
+    } catch (e) { /* offline */ }
+    {
+      const prow = D.getTable('playtime').find(r => r.user_id === u.id && r.period === 'daily');
+      if (prow) D.updateRow('playtime', prow.id, { last_claim: prof.last_daily || null, streak: prof.daily_streak || 0 });
+      else D.insertRow('playtime', { id: D.uidPrefixed('ptd'), user_id: u.id, period: 'daily', last_claim: prof.last_daily || null, streak: prof.daily_streak || 0 });
+    }
+
     // achievements: pull the full catalog (495+ incl. hidden) and merge
     const { data: achs } = await sb.from('achievements').select('*');
     if (achs && achs.length) {
@@ -643,6 +662,56 @@ Object.assign(window.Cloud, {
     const { data, error } = await sb.rpc('app_my_playtime');
     if (error) return null;
     return data;
+  },
+  async adminUserIps(userId) {
+    const sb = await this.sb();
+    const { data, error } = await sb.rpc('app_admin_user_ips', { p_user: userId });
+    return error ? { error: error.message } : { rows: data || [] };
+  },
+  async logAuth(kind, ip) {
+    const sb = await this.sb();
+    if (!sb) return;
+    await sb.rpc('app_log_auth', { p_kind: kind || 'login', p_ip: ip || '' }).catch(() => {});
+  },
+  async myAuthEvents() {
+    const sb = await this.sb();
+    const { data, error } = await sb.rpc('app_my_auth_events');
+    return error ? { error: error.message } : { rows: data || [] };
+  },
+  async setSecurityQuestion(question, answer) {
+    const sb = await this.sb();
+    const { data, error } = await sb.rpc('app_set_security_question', { p_question: question, p_answer: answer });
+    return error ? { error: error.message } : { ok: true };
+  },
+  async revokeSessions() {
+    const sb = await this.sb();
+    const { data, error } = await sb.rpc('app_revoke_sessions');
+    return error ? { error: error.message } : data;
+  },
+  async resetAccount() {
+    const sb = await this.sb();
+    const { error } = await sb.rpc('app_reset_account');
+    return error ? { error: error.message } : { ok: true };
+  },
+  async setListingStock(listingId, stock) {
+    const sb = await this.sb();
+    const { error } = await sb.rpc('app_set_listing_stock', { p_listing_id: listingId, p_stock: stock });
+    return error ? { error: error.message } : { ok: true };
+  },
+  async deleteListing(listingId) {
+    const sb = await this.sb();
+    const { error } = await sb.rpc('app_delete_listing', { p_listing_id: listingId });
+    return error ? { error: error.message } : { ok: true };
+  },
+  // best-effort public IP for IP tracking (fetched once per session)
+  async myIp() {
+    if (this._ip) return this._ip;
+    try {
+      const r = await fetch('https://api.ipify.org?format=json');
+      const j = await r.json();
+      this._ip = j.ip || '';
+    } catch (e) { this._ip = ''; }
+    return this._ip;
   },
   async playtimeLeaderboard(period) {
     const sb = await this.sb();

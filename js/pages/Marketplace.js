@@ -13,7 +13,8 @@ CSPages['marketplace'] = async function (el) {
       <button class="btn primary" id="create-btn">+ Create listing</button>
     </div>
     <input class="input mb16" id="ml-search" placeholder="Search listings…">
-    <div class="grid" id="ml-grid"></div>`;
+    <div class="grid" id="ml-grid"></div>
+    <div id="ml-manage"></div>`;
 
   const grid = el.querySelector('#ml-grid');
   const search = el.querySelector('#ml-search');
@@ -31,7 +32,8 @@ CSPages['marketplace'] = async function (el) {
     const listings = source.filter(l =>
       l.status === 'open' &&
       l.seller !== session.id &&
-      ((l.title || '').toLowerCase().includes(q) || (l.description || '').toLowerCase().includes(q)));
+      ((l.title || '').toLowerCase().includes(q) || (l.description || '').toLowerCase().includes(q)) &&
+      !(l.stock !== null && l.stock !== undefined && l.stock <= 0));
     if (!listings.length) {
       grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1;margin:auto">No listings found. Be the first to sell something!</div>';
       return;
@@ -39,6 +41,9 @@ CSPages['marketplace'] = async function (el) {
     grid.innerHTML = listings.map(l => {
       const dl = DELIVERY_LABEL[l.delivery] || 'Direct';
       const chatBadge = l.delivery === 'chat' ? '<span class="badge rare">chat-based</span>' : '';
+      const stockBadge = (l.type === 'fixed' && l.stock !== null && l.stock !== undefined)
+        ? `<span class="badge ${l.stock <= 3 ? 'rare' : 'muted'}">${l.stock} in stock</span>` : '';
+      const soldOut = (l.type === 'fixed' && l.stock !== null && l.stock !== undefined && l.stock <= 0);
       return `
       <div class="card hoverable">
         <div class="item-thumb thumb-${l.rarity || 'common'}"><div class="cover-dots"></div>${icon(l.delivery === 'chat' ? 'chat' : l.delivery === 'service' ? 'sliders' : 'backpack', 34)}</div>
@@ -47,12 +52,12 @@ CSPages['marketplace'] = async function (el) {
           <span class="badge ${l.type === 'auction' ? 'rare' : 'open'}">${l.type}</span>
         </div>
         <p class="muted small">${l.description || ''}</p>
-        <div class="tiny muted mb8">${icon('tag', 11)} ${dl} ${chatBadge}</div>
+        <div class="tiny muted mb8">${icon('tag', 11)} ${dl} ${chatBadge} ${stockBadge}</div>
         <div class="row-between mt8">
           <span class="tiny muted">by ${cloudMode ? (l.seller_name || 'seller') : sellerName(l.seller)}</span>
           <span class="price-tag">${icon("coin",13)} ${l.price}</span>
         </div>
-        <button class="btn primary sm mt8" style="width:100%" data-buy="${l.id}">Buy now</button>
+        <button class="btn primary sm mt8" style="width:100%" data-buy="${l.id}" ${soldOut ? 'disabled' : ''}>${soldOut ? 'Sold out' : 'Buy now'}</button>
       </div>`;
     }).join('');
     grid.querySelectorAll('[data-buy]').forEach(btn => {
@@ -179,5 +184,56 @@ CSPages['marketplace'] = async function (el) {
   });
 
   search.addEventListener('input', renderGrid);
+
+  // ---------- manage my listings: stock + delete (admins too) ----------
+  const myPid = cloudMode ? await Cloud.profileId() : session.id;
+  const isAdminViewer = ['owner', 'admin'].includes((D.getProfileByUser(session.id) || {}).role || '');
+  function renderManage() {
+    const box = el.querySelector('#ml-manage');
+    if (!box) return;
+    const source = cloudMode && cloudListings ? cloudListings : D.getListings();
+    const mine = source.filter(l => l.seller === myPid);
+    if (!mine.length) { box.innerHTML = ''; return; }
+    box.innerHTML = `
+      <div class="section-title">${icon('sliders', 12)} Your listings</div>
+      <div class="grid">${mine.map(l => {
+        const stockTxt = (l.type === 'fixed' && l.stock !== null && l.stock !== undefined) ? (l.stock + ' in stock') : (l.type === 'fixed' ? 'unlimited' : 'auction');
+        return `<div class="card">
+          <div class="row-between"><h3 style="font-size:.95rem">${l.title}</h3><span class="badge ${l.status === 'open' ? 'open' : 'muted'}">${l.status}</span></div>
+          <div class="tiny muted mb8">${icon('coin', 11)} ${l.price} · ${stockTxt}</div>
+          <div class="row" style="gap:6px;flex-wrap:wrap">
+            ${l.type === 'fixed' ? `<button class="btn ghost sm" data-stock="${l.id}" data-cur="${l.stock ?? ''}">${icon('sliders', 12)} Set stock</button>` : ''}
+            <button class="btn ghost sm" data-dellist="${l.id}" style="color:#ff8a94">${icon('x', 12)} Delete</button>
+          </div>
+        </div>`;
+      }).join('')}</div>`;
+    box.querySelectorAll('[data-stock]').forEach(btn => btn.addEventListener('click', async () => {
+      const cur = btn.dataset.cur;
+      const v = prompt('How many are in stock? (leave empty for unlimited)', cur === '' || cur === 'undefined' ? '' : cur);
+      if (v === null) return;
+      const stock = v.trim() === '' ? null : Math.max(1, Math.round(+v));
+      if (v.trim() !== '' && (!Number.isFinite(stock) || stock < 1)) { toastError('Enter a number 1 or higher (or leave empty for unlimited)'); return; }
+      if (cloudMode) {
+        const res = await Cloud.setListingStock(btn.dataset.stock, stock);
+        if (res && res.error) { toastError(res.error); return; }
+        cloudListings = await Cloud.fetchListings();
+      } else D.updateRow('listings', btn.dataset.stock, { stock });
+      toastSuccess('Stock updated');
+      renderGrid();
+    }));
+    box.querySelectorAll('[data-dellist]').forEach(btn => btn.addEventListener('click', async () => {
+      if (!(await confirmDialog('Delete this listing permanently?'))) return;
+      if (cloudMode) {
+        const res = await Cloud.deleteListing(btn.dataset.dellist);
+        if (res && res.error) { toastError(res.error); return; }
+        cloudListings = await Cloud.fetchListings();
+      } else D.deleteRow('listings', btn.dataset.dellist);
+      toastSuccess('Listing deleted');
+      renderGrid();
+    }));
+  }
+  const _baseRenderGrid = renderGrid;
+  renderGrid = function () { _baseRenderGrid(); renderManage(); };
+
   renderGrid();
 };

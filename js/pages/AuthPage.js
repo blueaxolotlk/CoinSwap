@@ -122,6 +122,8 @@ CSPages['auth'] = async function (el) {
         const { data: res, error } = await supabase.signInWithPassword({ email, password: data.password });
         if (error) throw error;
         setSessionUser({ id: res.user.id, email: res.user.email, username: res.user.user_metadata?.username || res.user.email.split('@')[0] });
+        // security history: record this login (time + IP) server-side
+        Cloud.myIp().then(ip => Cloud.logAuth('login', ip)).catch(() => {});
         const gated = await enterApp(res.user);
         if (!gated) {
           Cloud.log('login', 'Signed in', res.user.email, 'auth').catch(() => {});

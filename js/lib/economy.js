@@ -75,7 +75,7 @@ function awardXp(userId, amount, description) {
   if (window.Cloud && userId === getSessionUser()?.id) {
     Cloud.award(0, amount, 'game', description).catch(() => {});
   }
-  if (after > before && window.Fx) { Fx.celebrate(); Fx.flash(); }
+  if (after > before) { Fx.flash(); }
   return { leveledUp: after > before, level: after, xp };
 }
 
@@ -163,7 +163,6 @@ function claimDailyReward(userId) {
     awardXp(userId, 25 + Math.min(5, streak - 1) * 5, 'Daily reward (streak ' + streak + ')');
   } finally { window.__cloudSuppress--; }
   if (window.Cloud) Cloud.claimDaily().catch(() => {});
-  if (window.Fx) { Fx.confetti({ count: 70, originY: 0.25, spread: 22 }); }
   if (row) {
     D.updateRow('playtime', row.id, { last_claim: D.todayStr(), streak });
   } else {

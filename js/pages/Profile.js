@@ -2,6 +2,7 @@
 CSPages['profile'] = async function (el) {
   const session = getSessionUser();
   if (!session) { el.innerHTML = '<div class="empty-state">Please log in.</div>'; return; }
+  const isMe = true; // this is always your own profile page
   const p = D.getProfileByUser(session.id);
   const prog = E.xpProgress(p?.xp || 0);
   const play = E.getPlaytimeSummary(session.id);
@@ -90,7 +91,6 @@ CSPages['profile'] = async function (el) {
       </div>
     </div>`;
 
-  const isMe = true; // this is always your own profile page
   el.querySelector('#theme-select').addEventListener('change', (e) => {
     setTheme(e.target.value);
     toast(`Theme set to ${e.target.value}`);

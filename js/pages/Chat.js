@@ -881,7 +881,7 @@ CSPages['chat'] = async function (el) {
       <h2>${icon('bell', 16)} Notification settings</h2>
       <label class="row small mb8" style="gap:6px"><input type="checkbox" id="np-pings" ${pings ? 'checked' : ''}> Notify me when someone @mentions me</label>
       <p class="tiny muted mb8">The <span class="kbd">@mods</span> mention alerts all staff. Staff pings are always delivered.</p>
-      <div class="row" style="justify-content:flex-end"><button class="btn primary sm" id="np-save">Save</button></div>`);
+      <div class="row" style="justify-content:flex-end"><button class="btn primary sm" id="np-save">Close</button></div>`);
     m.querySelector('#np-save').addEventListener('click', async () => {
       const res = await Cloud.setChatPrefs('everyone', m.querySelector('#np-pings').checked);
       if (res && res.error) { toastError(res.error); return; }

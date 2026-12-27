@@ -9,19 +9,14 @@ CSPages['dashboard'] = async function (el) {
   const daily = E.dailyRewardStatus(session.id);
   const notifs = D.getNotifications(session.id).slice(0, 5);
 
-  // live online users (Supabase presence)
+  // live online count (Supabase presence) — number only, no names
   if (window.V4) V4.onlineUsers().then(({ users }) => {
     const box = document.getElementById('online-now');
     if (!box) return;
-    const dot = { online: '#34d399', sleeping: '#fbbf24', dnd: '#f87171' };
-    box.innerHTML = '<h3 style="margin:0 0 .5rem">' + icon('users', 15) + ' Online now <span class="badge active">' + users.length + '</span></h3>' +
-      (users.length === 0 ? '<span class="muted small">Nobody else is online right now.</span>' :
-      users.map(u => '<div class="row" style="gap:8px;padding:.3rem 0;border-bottom:1px solid rgba(255,255,255,.05)">' +
-        '<span style="width:8px;height:8px;border-radius:50%;flex-shrink:0;background:' + (dot[u.presence] || '#6b7280') + '" title="' + (u.presence || 'online') + '"></span>' +
-        '<a href="#/profile" class="small" style="color:inherit;text-decoration:none"><b>' + adminEsc(u.username) + '</b></a>' +
-        (u.presence === 'dnd' ? '<span class="tiny muted">DND</span>' : u.presence === 'sleeping' ? '<span class="tiny muted">sleeping</span>' : '') +
-        (u.activity ? '<span class="tiny" style="color:var(--accent)">' + adminEsc(u.activity) + '</span>' : '') +
-        '</div>').join(''));
+    const n = users.length;
+    box.innerHTML = '<div style="display:flex;align-items:center;gap:12px">' +
+      '<span style="font-size:2rem;font-weight:800;font-family:var(--font-display);font-variant-numeric:tabular-nums">' + n + '</span>' +
+      '<span class="muted small">' + (n === 1 ? 'user online' : 'users online') + '<br>right now</span></div>';
   });
   const txs = D.getTransactions(session.id).slice(0, 5);
   const friends = D.getFriends(session.id);
@@ -139,7 +134,6 @@ CSPages['dashboard'] = async function (el) {
       return;
     }
     if (window.playSound) playSound('success');
-    if (window.Fx) Fx.confetti({ count: 90, originY: 0.3, spread: 30 });
     const streak = res.streak || 1;
     const m = openModal(`
       <div style="text-align:center">
