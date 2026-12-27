@@ -360,9 +360,17 @@ function launch(el, gameId) {
   wrap.querySelector('#game-exit').addEventListener('click', maybeFinish);
 
   // Reward bridge: the embedded game messages the parent window.
+  // v5.7.1 hardening: rate-limited — a misbehaving game can't farm rewards.
+  let rewardCount = 0;
+  let lastRewardAt = 0;
   const onMessage = (e) => {
     const d = e.data;
     if (!d || d.type !== 'COINSWAP_REWARD') return;
+    if (e.source !== f.contentWindow) return; // only the game frame may send
+    const now = Date.now();
+    if (now - lastRewardAt < 3000) return; // max 1 reward per 3s
+    if (rewardCount >= 25) return; // max 25 rewards per session
+    lastRewardAt = now; rewardCount++;
     const coins = Math.max(0, Math.min(Math.round(Number(d.coins) || 0), E.ECONOMY.gameRewardCap));
     const xp = Math.max(0, Math.min(Math.round((Number(d.xp) || 0) * E.ECONOMY.xpMultiplier), 200));
     if (coins > 0) {

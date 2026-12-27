@@ -3,7 +3,12 @@ CSPages['profile'] = async function (el) {
   const session = getSessionUser();
   if (!session) { el.innerHTML = '<div class="empty-state">Please log in.</div>'; return; }
   const isMe = true; // this is always your own profile page
-  const p = D.getProfileByUser(session.id);
+  let p = D.getProfileByUser(session.id);
+  if (!p) {
+    // profile cache missing (e.g. fresh device, cleared storage) — seed it
+    D.insertRow('profiles', { id: session.id, user_id: session.id, username: session.username || 'user', email: session.email || '', coins: 0, xp: 0, level: 1, display_mode: 'name', settings: {} });
+    p = D.getProfileByUser(session.id);
+  }
   const prog = E.xpProgress(p?.xp || 0);
   const play = E.getPlaytimeSummary(session.id);
   const settings = p?.settings || {};

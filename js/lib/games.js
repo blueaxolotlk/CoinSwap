@@ -159,18 +159,6 @@ window.GAME_CATALOG = [
     coins: 40, xp: 20,
   },
   {
-    id: 'g-spacehuggers', name: 'Space Huggers', description: 'Run-and-gun roguelike action in destructible space stations.',
-    url: 'games/spacehuggers/index.html', art: 'target', category: 'Action',
-    instructions: 'WASD to move, mouse to aim/shoot. Grab guns, blow through walls, survive.',
-    coins: 45, xp: 22,
-  },
-  {
-    id: 'g-subwaysurfers', name: 'Subway Surfers', description: 'Dash through the subway, dodge trains, outrun the inspector.',
-    url: 'games/subway-surfers/index.html', art: 'zap', category: 'Endless',
-    instructions: 'Arrow keys / swipe to switch lanes, jump and roll. Grab coins, keep running.',
-    coins: 55, xp: 28,
-  },
-  {
     id: 'g-tomb', name: 'Tomb of the Mask', description: 'Swipe-fast maze climbing with a magic mask.',
     url: 'games/tomb-of-the-mask/index.html', art: 'star', category: 'Arcade',
     instructions: 'Swipe or arrow keys to dart between walls. Grab coins, dodge spikes.',
