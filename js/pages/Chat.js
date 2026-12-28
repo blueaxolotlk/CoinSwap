@@ -41,7 +41,7 @@ CSPages['chat'] = async function (el) {
         <div class="chat3-rail-section" id="online-now"><div class="chat3-rail-label">Online now</div><div class="tiny muted" style="padding:.2rem 0">Loading…</div></div>
         <button class="btn ghost sm" id="new-group" style="width:100%">${icon('plus', 13)} New group</button>
         <button class="btn ghost sm" id="new-dm" style="width:100%">${icon('users', 13)} New DM</button>
-        <button class="btn ghost sm" id="chat-notif-settings" style="width:100%;opacity:.75" title="Notification settings">${icon('bell', 13)} Notification settings</button>
+        <button class="btn ghost sm" id="chat-notif-settings" style="width:100%;opacity:.75" title="Chat settings">${icon('bell', 13)} Chat settings</button>
       </aside>
       <section class="chat3-main card">
         <header class="chat3-head" id="chat3-head">
@@ -80,6 +80,7 @@ CSPages['chat'] = async function (el) {
     </div>`;
 
   const listEl = el.querySelector('#chat-messages');
+  listEl.innerHTML = '<div class="empty-state" style="padding:2rem 1rem" id="chat-loading">Loading messages…</div>';
   const inputEl = el.querySelector('#chat-input');
   let lastSent = 0;
   let cloudMode = false;
@@ -131,6 +132,10 @@ CSPages['chat'] = async function (el) {
   function nameOf(sender) {
     const idp = window.EIdentity;
     const p = typeof sender === 'string' ? profilesCache[sender] : sender;
+    if (!p || (!p.username && typeof sender === 'string')) {
+      // profile row is gone (deleted account) — show Deleted User
+      return { name: 'Deleted User', role: '', profile: { username: 'Deleted User', deleted: true } };
+    }
     return { name: idp ? idp.name(p || {}) : (p && p.username) || 'User', role: idp ? idp.roleIcon(p || {}, 12) : '', profile: p };
   }
 
@@ -177,7 +182,7 @@ CSPages['chat'] = async function (el) {
     div.dataset.msg = m.id;
     div.innerHTML = `${grouped ? '<div class="msg-spacer"></div>' : avatarHtml(nm.profile, 30)}
       <div class="msg-main">
-        ${grouped ? '' : `<div class="msg-meta"><span class="id-name id-clickable" data-user="${chatEsc(nm.profile ? nm.profile.username : '?')}" title="Open profile">${chatEsc(nm.name)}</span>${nm.role} · <span class="msg-time">${window.chatTime ? chatTime(myTime) : D.fmtAgo(myTime)}</span> ${edited}</div>`}
+        ${grouped ? '' : (localStorage.getItem('v5.showNameTags') === '0' ? `<div class="msg-meta"><span class="msg-time">${window.chatTime ? chatTime(myTime) : D.fmtAgo(myTime)}</span> ${edited}</div>` : `<div class="msg-meta"><span class="id-name id-clickable" data-user="${chatEsc(nm.profile ? nm.profile.username : '?')}" title="Open profile">${chatEsc(nm.name)}</span>${nm.role} · <span class="msg-time">${window.chatTime ? chatTime(myTime) : D.fmtAgo(myTime)}</span> ${edited}</div>`)}
         <div class="msg-body">${rep}${body}${imgsHtml}</div>
         ${reactHtml}
       </div>
@@ -350,6 +355,8 @@ CSPages['chat'] = async function (el) {
       if (!stillHas) { node.remove(); msgNodes.delete(key); }
     }
     lastTs = msgs.length ? msgs[msgs.length - 1].ts || msgs[msgs.length - 1].created_at : lastTs;
+    const loadingEl = listEl.querySelector('#chat-loading');
+    if (loadingEl) loadingEl.remove();
     if (added && (nearBottom || reset)) listEl.scrollTop = listEl.scrollHeight;
     if (!msgOrder.length) listEl.innerHTML = '<div class="empty-state">No messages yet. Be the first to say something.</div>';
   }
@@ -667,7 +674,7 @@ CSPages['chat'] = async function (el) {
         if (localStorage.getItem('v5.chatXpDay') !== today) {
           localStorage.setItem('v5.chatXpDay', today);
           const res = E ? E.awardXp(cloudPid || session.id, 5, 'Chatty today') : null;
-          if (res && res.leveledUp) toastSuccess(`${icon('star', 16)} LEVEL UP! You reached level ${res.level}!`);
+          if (res && res.leveledUp) toastSuccess('LEVEL UP! You reached level ' + res.level + '!');
           updateCoins();
         }
       } catch (e) {}
@@ -875,17 +882,41 @@ CSPages['chat'] = async function (el) {
     const client = await getSupabase();
     if (!client) { toastError('Online mode required'); return; }
     const pid = await Cloud.profileId();
-    const { data: prof } = await client.from('profiles').select('pings_enabled').eq('id', pid || session.id).maybeSingle();
+    const { data: prof } = await client.from('profiles').select('pings_enabled, allow_dms').eq('id', pid || session.id).maybeSingle();
     const pings = prof ? prof.pings_enabled !== false : true;
+    const allowDms = prof ? (prof.allow_dms || 'everyone') : 'everyone';
+    const clock = localStorage.getItem('v5.chatClock') || 'ago';
     const m = openModal(`
-      <h2>${icon('bell', 16)} Notification settings</h2>
-      <label class="row small mb8" style="gap:6px"><input type="checkbox" id="np-pings" ${pings ? 'checked' : ''}> Notify me when someone @mentions me</label>
+      <h2>${icon('chat', 16)} Chat settings</h2>
+      <div class="field"><label>Timestamps</label>
+        <select class="select" id="cs-clock" style="max-width:280px">
+          <option value="ago" ${clock === 'ago' ? 'selected' : ''}>Relative (just now, 5m ago…)</option>
+          <option value="24h" ${clock === '24h' ? 'selected' : ''}>24-hour clock</option>
+          <option value="12h" ${clock === '12h' ? 'selected' : ''}>12-hour clock (AM/PM)</option>
+          <option value="off" ${clock === 'off' ? 'selected' : ''}>Hidden</option>
+        </select></div>
+      <label class="row small mb8" style="gap:6px"><input type="checkbox" id="cs-compact" ${localStorage.getItem('v5.chatCompact') === '1' ? 'checked' : ''}> Compact mode (tighter messages, smaller avatars)</label>
+      <label class="row small mb8" style="gap:6px"><input type="checkbox" id="cs-notifsound" ${localStorage.getItem('v5.notifSound') !== '0' ? 'checked' : ''}> Play a sound for new messages</label>
+      <div class="field"><label>Who can DM you?</label>
+        <select class="select" id="cs-dms" style="max-width:280px">
+          <option value="everyone" ${allowDms === 'everyone' ? 'selected' : ''}>Everyone</option>
+          <option value="friends" ${allowDms === 'friends' ? 'selected' : ''}>Friends only</option>
+          <option value="none" ${allowDms === 'none' ? 'selected' : ''}>Nobody</option>
+        </select>
+        <div class="tiny muted mt4">Staff can always reach you for moderation.</div></div>
+      <label class="row small mb8" style="gap:6px"><input type="checkbox" id="cs-pings" ${pings ? 'checked' : ''}> Notify me when someone @mentions me</label>
       <p class="tiny muted mb8">The <span class="kbd">@mods</span> mention alerts all staff. Staff pings are always delivered.</p>
+      <p class="tiny muted mb8">Chat automatically blocks inappropriate words. Staff can adjust the list server-side.</p>
       <div class="row" style="justify-content:flex-end"><button class="btn primary sm" id="np-save">Close</button></div>`);
     m.querySelector('#np-save').addEventListener('click', async () => {
-      const res = await Cloud.setChatPrefs('everyone', m.querySelector('#np-pings').checked);
+      // save everything, then close
+      localStorage.setItem('v5.chatClock', m.querySelector('#cs-clock').value);
+      localStorage.setItem('v5.chatCompact', m.querySelector('#cs-compact').checked ? '1' : '0');
+      localStorage.setItem('v5.notifSound', m.querySelector('#cs-notifsound').checked ? '1' : '0');
+      document.documentElement.classList.toggle('chat-compact', m.querySelector('#cs-compact').checked);
+      const res = await Cloud.setChatPrefs(m.querySelector('#cs-dms').value, m.querySelector('#cs-pings').checked);
       if (res && res.error) { toastError(res.error); return; }
-      toastSuccess('Notification settings saved');
+      toastSuccess('Chat settings saved');
       m.querySelector('[data-close]').click();
     });
   });

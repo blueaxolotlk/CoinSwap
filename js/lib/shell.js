@@ -63,6 +63,7 @@ async function renderShell(el) {
         <header class="topbar">
           <button id="sidebar-toggle" class="btn icon ghost" title="Toggle sidebar" aria-label="Toggle sidebar">${icon('menu', 17)}</button>
           <span class="topbar-page" id="topbar-page">Dashboard</span>
+          <span class="topbar-clock" id="topbar-clock"></span>
           <button id="cmd-btn" class="btn ghost sm" title="Search (Ctrl+K)">${icon('search', 14)} Search <span class="kbd">Ctrl K</span></button>
           <div class="grow"></div>
           <div class="coin-chip" id="topbar-coins" title="Your coin balance"></div>
@@ -172,6 +173,17 @@ function buildNavForRoute() {
   const hash = location.hash.slice(1) || '/';
   const pageEl = document.getElementById('topbar-page');
   if (pageEl) pageEl.textContent = ROUTE_TITLES[hash] || 'Coin Swap';
+  // optional top-bar clock (Appearance setting)
+  document.documentElement.classList.toggle('show-clock', localStorage.getItem('v5.showClock') === '1');
+  const clockEl = document.getElementById('topbar-clock');
+  if (clockEl) {
+    const tick = () => { clockEl.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); };
+    tick();
+    if (!window._topbarClockIv) window._topbarClockIv = setInterval(tick, 15000);
+  }
+  // optional font scale (Appearance setting)
+  const fs = parseInt(localStorage.getItem('v5.fontScale') || '100');
+  document.documentElement.style.fontSize = (fs / 100) + 'rem';
   // disguise: drop the stop button if disguise was turned off server-side
   const stopBtn = document.getElementById('stop-disguise');
   if (stopBtn && window.EIdentity && !EIdentity.isDisguised()) stopBtn.remove();

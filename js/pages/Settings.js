@@ -371,12 +371,10 @@ CSPages['settings'] = async function (el) {
   const TABS = [
     ['presence', 'user', 'Presence'],
     ['account', 'shield', 'Account'],
-    ['privacy', 'lock', 'Privacy & DMs'],
-    ['notifications', 'bell', 'Notifications'],
+    ['privacy', 'lock', 'Privacy'],
     ['appearance', 'sparkles', 'Appearance'],
     ['safety', 'ghost', 'Disguises & Safety'],
     ['security', 'shield', 'Security'],
-    ['chat', 'chat', 'Chat'],
     ['games', 'games', 'Games'],
     ['sound', 'zap', 'Sound'],
     ['cloud', 'backpack', 'Cloud'],
@@ -401,8 +399,8 @@ CSPages['settings'] = async function (el) {
     curTab = tab;
   const TAB_FNS = {
     presence: drawPresence, account: drawAccount, privacy: drawPrivacy,
-    notifications: drawNotifications, appearance: drawAppearance,
-    safety: drawSafety, security: drawSecurity, chat: drawChat, games: drawGames,
+    appearance: drawAppearance,
+    safety: drawSafety, security: drawSecurity, games: drawGames,
     sound: drawSound, cloud: drawCloud, data: drawData, access: drawAccess,
   };
   (TAB_FNS[tab] || drawPresence)();
@@ -580,67 +578,35 @@ CSPages['settings'] = async function (el) {
   // ============ PRIVACY & DMS ============
   async function drawPrivacy() {
     body.innerHTML = '<div class="card mb16" style="padding:12px"><span class="muted small">Loading…</span></div>';
-    let allowDms = 'everyone', pings = true;
+    let showOnline = true;
     try {
       const client = await getSupabase();
       if (client) {
-        const { data: prof } = await client.from('profiles').select('allow_dms, pings_enabled').eq('id', session.id).single();
-        if (prof) { allowDms = prof.allow_dms || 'everyone'; pings = prof.pings_enabled !== false; }
+        const { data: prof } = await client.from('profiles').select('show_online').eq('id', session.id).single();
+        if (prof) showOnline = prof.show_online !== false;
       }
     } catch (e) {}
     body.innerHTML = `
-      <div class="card mb16" style="padding:12px">
-        <h3 style="margin:0 0 .5rem">${icon('chat', 15)} Direct Messages</h3>
-        <div class="field"><label>Who can DM you?</label>
-          <select class="select" id="allow-dms" style="max-width:280px">
-            <option value="everyone" ${allowDms === 'everyone' ? 'selected' : ''}>Everyone</option>
-            <option value="friends" ${allowDms === 'friends' ? 'selected' : ''}>Friends only</option>
-            <option value="none" ${allowDms === 'none' ? 'selected' : ''}>Nobody</option>
-          </select>
-          <div class="tiny muted mt4">Staff can always reach you for moderation.</div></div>
-        <button class="btn primary sm" id="save-dms">Save DM settings</button>
-      </div>
       <div class="card mb16" style="padding:12px">
         <h3 style="margin:0 0 .5rem">${icon('lock', 15)} Profile privacy</h3>
         <label class="row small mb8" style="gap:6px"><input type="checkbox" id="pub-profile" checked> Public profile (show on leaderboards)</label>
-        <label class="row small" style="gap:6px"><input type="checkbox" id="pub-online" checked> Show when I'm online</label>
-        <p class="tiny muted mt4">More privacy options are applied server-side automatically.</p>
+        <label class="row small mb8" style="gap:6px"><input type="checkbox" id="pub-online" ${showOnline ? 'checked' : ''}> Show when I'm online (turn off to always appear offline)</label>
+        <label class="row small mb8" style="gap:6px"><input type="checkbox" id="pub-activity" ${localStorage.getItem('v5.activityVisible') === '1' ? 'checked' : ''}> Show my current activity (which game I'm playing)</label>
+        <label class="row small" style="gap:6px"><input type="checkbox" id="pub-search" ${localStorage.getItem('v5.searchable') !== '0' ? 'checked' : ''}> Let others find me by username search</label>
+        <p class="tiny muted mt4">Staff can always reach you for moderation. Chat/DM settings live in Chat → Chat Settings.</p>
+        <button class="btn primary sm mt8" id="save-privacy">Save</button>
       </div>`;
-    body.querySelector('#save-dms').addEventListener('click', async () => {
-      const res = await Cloud.setChatPrefs(body.querySelector('#allow-dms').value, pings);
-      if (res.error) toastError(res.error);
-      else toastSuccess('DM settings saved');
-    });
-  }
-
-  // ============ NOTIFICATIONS ============
-  async function drawNotifications() {
-    body.innerHTML = '<div class="card mb16" style="padding:12px"><span class="muted small">Loading…</span></div>';
-    let pings = true;
-    try {
+    body.querySelector('#save-privacy').addEventListener('click', async () => {
+      localStorage.setItem('v5.searchable', body.querySelector('#pub-search').checked ? '1' : '0');
+      const showAct = body.querySelector('#pub-activity').checked;
+      localStorage.setItem('v5.activityVisible', showAct ? '1' : '0');
+      if (window.V4 && V4.setActivityVisibility) { V4.setActivityVisibility(showAct, (window.currentActivity || '')); }
       const client = await getSupabase();
       if (client) {
-        const pid = window.Cloud ? await Cloud.profileId() : null;
-        const { data: prof } = await client.from('profiles').select('pings_enabled').eq('id', pid || session.id).maybeSingle();
-        if (prof) pings = prof.pings_enabled !== false;
+        const { error } = await client.from('profiles').update({ show_online: body.querySelector('#pub-online').checked }).eq('id', session.id);
+        if (error) { toastError(error.message); return; }
       }
-    } catch (e) {}
-    body.innerHTML = `
-      <div class="card mb16" style="padding:12px">
-        <h3 style="margin:0 0 .5rem">${icon('bell', 15)} Mentions & Pings</h3>
-        <label class="row small mb8" style="gap:6px"><input type="checkbox" id="pings-enabled" ${pings ? 'checked' : ''}> Notify me when someone @mentions me</label>
-        <p class="tiny muted">The <span class="kbd">@mods</span> mention alerts all staff members. Staff pings are always delivered, even with this off.</p>
-        <button class="btn primary sm" id="save-pings">Save</button>
-      </div>`;
-    body.querySelector('#save-pings').addEventListener('click', async () => {
-      const res = await Cloud.setChatPrefs('everyone', body.querySelector('#pings-enabled').checked);
-      if (res && res.error) {
-        const client = await getSupabase();
-        const { data: prof } = await client.from('profiles').select('allow_dms').eq('id', session.id).single();
-        const r2 = await Cloud.setChatPrefs(prof ? prof.allow_dms : 'everyone', body.querySelector('#pings-enabled').checked);
-        if (r2 && r2.error) { toastError(r2.error); return; }
-      }
-      toastSuccess('Notification settings saved');
+      toastSuccess('Privacy settings saved');
     });
   }
 
@@ -659,9 +625,26 @@ CSPages['settings'] = async function (el) {
         <p class="tiny muted mt8">Tip: the theme button in the top bar cycles dark → light → system → premium.</p>
       </div>
       <div class="card mb16" style="padding:12px">
+        <h3 style="margin:0 0 .5rem">${icon('type', 15)} Text size</h3>
+        <div class="row" style="gap:8px;align-items:center">
+          <input type="range" id="font-scale" min="85" max="125" step="5" value="${localStorage.getItem('v5.fontScale') || '100'}" style="max-width:220px">
+          <span class="small" id="font-scale-val">${localStorage.getItem('v5.fontScale') || '100'}%</span>
+          <button class="btn ghost sm" id="font-reset">Reset</button>
+        </div>
+        <p class="tiny muted mt8">Scales the whole site's text. Handy on small screens.</p>
+      </div>
+      <div class="card mb16" style="padding:12px">
+        <h3 style="margin:0 0 .5rem">${icon('zap', 15)} Motion</h3>
+        <label class="row small mb8" style="gap:6px"><input type="checkbox" id="reduce-motion" ${localStorage.getItem('v5.reduceMotion') === '1' ? 'checked' : ''}> Reduced motion (fewer animations)</label>
+        <label class="row small" style="gap:6px"><input type="checkbox" id="toast-anim" ${localStorage.getItem('v5.toastAnim') !== '0' ? 'checked' : ''}> Animated toast pop-ups</label>
+      </div>
+      <div class="card mb16" style="padding:12px">
         <h3 style="margin:0 0 .5rem">${icon('zap', 15)} Behavior</h3>
         <label class="row small mb8" style="gap:6px"><input type="checkbox" id="conf-leave" ${V.isConfirmLeave() ? 'checked' : ''}> Confirm before leaving the site</label>
-        <label class="row small" style="gap:6px"><input type="checkbox" id="coin-anim" ${localStorage.getItem('v5.coinAnim') !== '0' ? 'checked' : ''}> Show coin reward animations</label>
+        <label class="row small mb8" style="gap:6px"><input type="checkbox" id="coin-anim" ${localStorage.getItem('v5.coinAnim') !== '0' ? 'checked' : ''}> Show coin reward animations</label>
+        <label class="row small mb8" style="gap:6px"><input type="checkbox" id="hide-tags" ${localStorage.getItem('v5.showNameTags') === '0' ? '' : 'checked'}> Show name tags in chat</label>
+        <label class="row small mb8" style="gap:6px"><input type="checkbox" id="compact-games" ${localStorage.getItem('v5.compactGames') === '1' ? 'checked' : ''}> Compact game tiles (see more at once)</label>
+        <label class="row small" style="gap:6px"><input type="checkbox" id="clock" ${localStorage.getItem('v5.showClock') === '1' ? 'checked' : ''}> Show a clock in the top bar</label>
         <button class="btn ghost sm mt8" id="bind-confirm">${icon('zap', 13)} Confirm-leave toggle key: ${bLabel(bindings.confirmLeave)}</button>
       </div>`;
     body.querySelectorAll('[data-th]').forEach(b => b.addEventListener('click', () => {
@@ -676,6 +659,38 @@ CSPages['settings'] = async function (el) {
     body.querySelector('#coin-anim').addEventListener('change', (e) => {
       localStorage.setItem('v5.coinAnim', e.target.checked ? '1' : '0');
       toastSuccess('Coin animations ' + (e.target.checked ? 'on' : 'off'));
+    });
+    const applyFontScale = (v) => {
+      document.documentElement.style.fontSize = (v / 100) + 'rem';
+      localStorage.setItem('v5.fontScale', String(v));
+      const val = body.querySelector('#font-scale-val'); if (val) val.textContent = v + '%';
+    };
+    applyFontScale(parseInt(localStorage.getItem('v5.fontScale') || '100'));
+    body.querySelector('#font-scale').addEventListener('input', (e) => applyFontScale(parseInt(e.target.value)));
+    body.querySelector('#font-reset').addEventListener('click', () => { applyFontScale(100); body.querySelector('#font-scale').value = 100; });
+    const applyMotion = () => {
+      document.documentElement.classList.toggle('reduce-motion', localStorage.getItem('v5.reduceMotion') === '1');
+      document.documentElement.classList.toggle('no-toast-anim', localStorage.getItem('v5.toastAnim') === '0');
+    };
+    body.querySelector('#reduce-motion').addEventListener('change', (e) => {
+      localStorage.setItem('v5.reduceMotion', e.target.checked ? '1' : '0'); applyMotion();
+      toastSuccess('Reduced motion ' + (e.target.checked ? 'on' : 'off'));
+    });
+    body.querySelector('#toast-anim').addEventListener('change', (e) => {
+      localStorage.setItem('v5.toastAnim', e.target.checked ? '1' : '0'); applyMotion();
+    });
+    applyMotion();
+    body.querySelector('#hide-tags').addEventListener('change', (e) => {
+      localStorage.setItem('v5.showNameTags', e.target.checked ? '1' : '0');
+      toastSuccess('Name tags ' + (e.target.checked ? 'on' : 'off'));
+    });
+    body.querySelector('#compact-games').addEventListener('change', (e) => {
+      localStorage.setItem('v5.compactGames', e.target.checked ? '1' : '0');
+      toastSuccess('Compact game tiles ' + (e.target.checked ? 'on' : 'off'));
+    });
+    body.querySelector('#clock').addEventListener('change', (e) => {
+      localStorage.setItem('v5.showClock', e.target.checked ? '1' : '0');
+      window.dispatchEvent(new Event('coinswap:refresh'));
     });
     wireBinding(body.querySelector('#bind-confirm'), 'confirmLeave');
   }
@@ -703,14 +718,15 @@ CSPages['settings'] = async function (el) {
 
       <div class="card mb16" style="padding:12px">
         <h3 style="margin:0 0 .5rem">${icon('zap', 15)} Panic Button</h3>
-        <p class="muted tiny">Opens Coin Swap in an about:blank tab and redirects this one to a safe page.</p>
+        <p class="muted tiny">PANIC instantly redirects this page to your safe URL. about:blank / Blob are separate: they open Coin Swap in a hidden window without touching this page.</p>
         <div class="row" style="gap:8px;flex-wrap:wrap">
           <button class="btn ghost sm" id="bind-panic">${icon('zap', 13)} Panic: ${bLabel(bindings.panic)}</button>
           <input class="input" id="panic-url" style="max-width:260px" value="${esc(V.panicUrl())}" placeholder="Redirect URL">
           <button class="btn sm ghost" id="save-panic-url">Save URL</button>
-          <button class="btn sm primary" id="launch-blank">${icon('external', 13)} Launch about:blank now</button>
-          <button class="btn sm ghost" id="launch-blob">Launch Blob URL now</button>
+          <button class="btn sm primary" id="launch-blank">${icon('external', 13)} Open in about:blank</button>
+          <button class="btn sm ghost" id="launch-blob">Open in Blob URL</button>
         </div>
+        <p class="tiny muted mt8">about:blank/blob open the site in a NEW window (completely separate) — this tab stays where it is. Test popups: some browsers need popup permission once.</p>
       </div>
 
       <div class="card mb16" style="padding:12px">
@@ -762,12 +778,12 @@ CSPages['settings'] = async function (el) {
       toastSuccess('Panic URL saved');
     });
     body.querySelector('#launch-blank').addEventListener('click', () => {
-      const res = V.openAboutBlank(body.querySelector('#panic-url').value.trim());
-      if (res && res.error) toastError(res.error);
+      const res = V.openAboutBlank();
+      if (res && res.error) toastError(res.error); else toastSuccess('Opened in a new about:blank window');
     });
     body.querySelector('#launch-blob').addEventListener('click', () => {
-      const res = V.openBlob(body.querySelector('#panic-url').value.trim());
-      if (res && res.error) toastError(res.error);
+      const res = V.openBlob();
+      if (res && res.error) toastError(res.error); else toastSuccess('Opened in a new blob: window');
     });
     body.querySelector('#test-cover').addEventListener('click', () => V.toggleCover(true));
     body.querySelector('#cover-file').addEventListener('change', (e) => {
@@ -782,35 +798,6 @@ CSPages['settings'] = async function (el) {
     body.querySelector('#auto-cover').addEventListener('change', (e) => { V.setAutoCover(e.target.checked); toastSuccess('Auto cover ' + (e.target.checked ? 'on' : 'off')); });
     wireBinding(body.querySelector('#bind-panic'), 'panic');
     wireBinding(body.querySelector('#bind-cover'), 'cover');
-  }
-
-  // ============ CHAT ============
-  function drawChat() {
-    const clock = localStorage.getItem('v5.chatClock') || 'ago';
-    body.innerHTML = `
-      <div class="card mb16" style="padding:12px">
-        <h3 style="margin:0 0 .5rem">${icon('chat', 15)} Message Display</h3>
-        <div class="field"><label>Timestamps</label>
-          <select class="select" id="chat-clock" style="max-width:280px">
-            <option value="ago" ${clock === 'ago' ? 'selected' : ''}>Relative (just now, 5m ago…)</option>
-            <option value="24h" ${clock === '24h' ? 'selected' : ''}>24-hour clock</option>
-            <option value="12h" ${clock === '12h' ? 'selected' : ''}>12-hour clock (AM/PM)</option>
-            <option value="off" ${clock === 'off' ? 'selected' : ''}>Hidden</option>
-          </select></div>
-        <label class="row small mt8" style="gap:6px"><input type="checkbox" id="chat-compact" ${localStorage.getItem('v5.chatCompact') === '1' ? 'checked' : ''}> Compact mode (tighter messages, smaller avatars)</label>
-        <label class="row small mt4" style="gap:6px"><input type="checkbox" id="chat-enter" checked disabled> Press Enter to send (Shift+Enter for a new line)</label>
-        <button class="btn primary sm mt8" id="chat-save">Apply</button>
-      </div>
-      <div class="card mb16" style="padding:12px">
-        <h3 style="margin:0 0 .5rem">${icon('ghost', 15)} Word Filter</h3>
-        <p class="tiny muted">Chat automatically blocks inappropriate words. Staff can adjust the list server-side.</p>
-      </div>`;
-    body.querySelector('#chat-save').addEventListener('click', () => {
-      localStorage.setItem('v5.chatClock', body.querySelector('#chat-clock').value);
-      localStorage.setItem('v5.chatCompact', body.querySelector('#chat-compact').checked ? '1' : '0');
-      document.documentElement.classList.toggle('chat-compact', body.querySelector('#chat-compact').checked);
-      toastSuccess('Chat settings applied');
-    });
   }
 
   // ============ GAMES ============
@@ -859,9 +846,20 @@ CSPages['settings'] = async function (el) {
         </div>
       </div>
       <div class="card mb16" style="padding:12px">
+        <h3 style="margin:0 0 .5rem">${icon('games', 15)} Per-event sounds</h3>
+        <label class="row small mb8" style="gap:6px"><input type="checkbox" id="snd-notif" ${localStorage.getItem('v5.sndNotif') === '0' ? '' : 'checked'}> New chat messages</label>
+        <label class="row small mb8" style="gap:6px"><input type="checkbox" id="snd-reward" ${localStorage.getItem('v5.sndReward') === '0' ? '' : 'checked'}> Coins & XP rewards</label>
+        <label class="row small mb8" style="gap:6px"><input type="checkbox" id="snd-ach" ${localStorage.getItem('v5.sndAch') === '0' ? '' : 'checked'}> Achievements & level ups</label>
+        <label class="row small" style="gap:6px"><input type="checkbox" id="snd-click" ${localStorage.getItem('v5.sndClick') === '1' ? 'checked' : ''}> Button clicks (off by default)</label>
+      </div>
+      <div class="card mb16" style="padding:12px">
         <h3 style="margin:0 0 .5rem">${icon('games', 15)} In-game audio</h3>
         <p class="tiny muted">Game audio is controlled inside each game. Games only make sound while you're playing them.</p>
       </div>`;
+    body.querySelector('#snd-notif').addEventListener('change', (e) => localStorage.setItem('v5.sndNotif', e.target.checked ? '1' : '0'));
+    body.querySelector('#snd-reward').addEventListener('change', (e) => localStorage.setItem('v5.sndReward', e.target.checked ? '1' : '0'));
+    body.querySelector('#snd-ach').addEventListener('change', (e) => localStorage.setItem('v5.sndAch', e.target.checked ? '1' : '0'));
+    body.querySelector('#snd-click').addEventListener('change', (e) => localStorage.setItem('v5.sndClick', e.target.checked ? '1' : '0'));
     body.querySelector('#s-vol').addEventListener('input', (e) => { body.querySelector('#s-vol-label').textContent = e.target.value + '%'; });
     body.querySelector('#s-save').addEventListener('click', () => {
       localStorage.setItem('v5.sound', body.querySelector('#s-on').checked ? '1' : '0');

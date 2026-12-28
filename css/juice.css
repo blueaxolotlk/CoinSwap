@@ -158,6 +158,10 @@ body::after {
 }
 @keyframes toastIn { from { opacity: 0; transform: translateY(-14px) scale(.96); } to { opacity: 1; transform: none; } }
 @keyframes toastBar { from { width: 100%; } to { width: 0%; } }
+html.no-toast-anim .toast, html.no-toast-anim .toast::after { animation: none !important; }
+html.no-toast-anim .toast { opacity: 1; }
+.topbar-clock { font-size:.8rem;color:var(--muted);font-variant-numeric:tabular-nums;margin-right:4px;display:none; }
+html.show-clock .topbar-clock { display:inline; }
 .toast.success { border-color: rgba(52,224,161,.5) !important; box-shadow: 0 10px 40px rgba(52,224,161,.18); }
 
 /* player card: sheen sweep + avatar ring */

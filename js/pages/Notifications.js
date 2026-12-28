@@ -54,6 +54,11 @@ CSPages['notifications'] = async function (el) {
 
   el.querySelector('#clear-all')?.addEventListener('click', async () => {
     if (!confirm('Delete ALL notifications? This cannot be undone.')) return;
+    // server-side wipe (cloud) + local wipe — both stay in sync
+    if (window.Cloud) {
+      const r = await Cloud.clearAllNotifications();
+      if (r && r.error) toastError(r.error);
+    }
     for (const n of D.getNotifications(session.id)) {
       D.deleteNotification(n.id);
       if (window.Cloud) {

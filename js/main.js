@@ -134,6 +134,36 @@ document.addEventListener('error', (e) => {
 window.addEventListener('hashchange', handleRoute);
 window.addEventListener('coinswap:refresh', handleRoute);
 window.addEventListener('coinswap:refresh', () => { if (window.V4) V4.startHeartbeat(); });
+
+// owner disguise strip: while disguised, the admin UI is hidden — show a
+// floating "stop disguising" chip so the owner can always get back
+(function () {
+  function ensureDisguiseChip() {
+    const me = window.EIdentity ? EIdentity.me() : null;
+    const raw = window.EIdentity ? (EIdentity.rawMe ? EIdentity.rawMe() : null) : null;
+    const disguised = window.EIdentity && EIdentity.isOwner && EIdentity.isOwner() && EIdentity.isDisguised && EIdentity.isDisguised();
+    let chip = document.getElementById('owner-disguise-chip');
+    if (disguised) {
+      if (!chip) {
+        chip = document.createElement('button');
+        chip.id = 'owner-disguise-chip';
+        chip.style.cssText = 'position:fixed;bottom:12px;right:12px;z-index:999999;padding:6px 12px;border-radius:20px;border:1px solid rgba(242,182,60,.5);background:rgba(20,22,28,.92);color:#f2b63c;font-size:.72rem;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.5)';
+        chip.addEventListener('click', async () => {
+          if (window.Cloud) {
+            const res = await Cloud.ownerDisguise('');
+            if (res && res.error) { toastError(res.error); return; }
+          }
+          location.reload();
+        });
+        document.body.appendChild(chip);
+      }
+      chip.textContent = 'Disguised as @' + (me ? me.username : '?') + ' — click to stop';
+      chip.style.display = '';
+    } else if (chip) chip.style.display = 'none';
+  }
+  window.addEventListener('coinswap:refresh', ensureDisguiseChip);
+  setTimeout(ensureDisguiseChip, 1500);
+})();
 window.addEventListener('coinswap:refresh', () => { if (window.Permissions) Permissions.load(true); });
 window.addEventListener('coinswap:refresh', () => {
   if (!window.V4) return;
@@ -257,76 +287,6 @@ document.addEventListener('click', (e) => {
 });
 
 // ============================================================
-// v5: forced owner conversation — blocking overlay for the recipient.
-// Polls every 12s; ends when the owner disables it, the tab closes,
-// or after the 12h server-side safety expiry.
-// ============================================================
-(function forcedChatWatcher() {
-  let overlay = null;
-  let spaceId = null;
-
-  function destroy() {
-    if (overlay) { overlay.remove(); overlay = null; spaceId = null; }
-  }
-
-  function build(ownerUsername) {
-    destroy();
-    overlay = document.createElement('div');
-    overlay.id = 'forced-chat-overlay';
-    overlay.style.cssText = 'position:fixed;inset:0;z-index:999998;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center';
-    overlay.innerHTML = `<div class="card" style="width:min(680px,94vw);height:min(560px,88vh);display:flex;flex-direction:column;padding:14px">
-      <div class="row-between mb8"><b>${icon('shield', 15)} Conversation with ${chatEsc(ownerUsername)} (owner)</b>
-      <span class="tiny muted">The site is paused until this conversation ends.</span></div>
-      <div id="forced-msgs" class="chat-messages" style="flex:1;overflow:auto;background:var(--bg);border-radius:8px;padding:8px"></div>
-      <div class="chat-input-row mt8"><input class="input" id="forced-input" maxlength="300" placeholder="Reply…">
-      <button class="btn primary" id="forced-send">${icon('send', 14)}</button></div></div>`;
-    document.body.appendChild(overlay);
-    const input = overlay.querySelector('#forced-input');
-    input.focus();
-    async function draw() {
-      const box = overlay.querySelector('#forced-msgs');
-      if (!box) return;
-      const msgs = await Cloud.chatFetchMsgs(spaceId);
-      box.innerHTML = msgs.filter(m => !m.deleted).map(m => {
-        const mine = m.sender === Cloud._pid;
-        return '<div class="chat-msg' + (mine ? ' mine' : '') + '"><div class="msg-meta">' + chatEsc(mine ? 'You' : ownerUsername) + '</div><div class="msg-body">' + chatEsc(m.body) + '</div></div>';
-      }).join('');
-      box.scrollTop = box.scrollHeight;
-    }
-    async function sendF() {
-      const val = input.value.trim();
-      if (!val) return;
-      input.value = '';
-      await Cloud.chatSend(spaceId, clean(val));
-      draw();
-    }
-    overlay.querySelector('#forced-send').addEventListener('click', sendF);
-    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') sendF(); });
-    draw();
-    const iv = setInterval(async () => {
-      if (!overlay) { clearInterval(iv); return; }
-      const st = await Cloud.checkForcedChat();
-      if (!st.active) { destroy(); clearInterval(iv); }
-      else draw();
-    }, 5000);
-  }
-
-  setInterval(async () => {
-    try {
-      const session = getSessionUser();
-      if (!session || !window.Cloud || !(await Cloud.active())) { destroy(); return; }
-      if (Cloud._pid === null) await Cloud.profileId();
-      const st = await Cloud.checkForcedChat();
-      if (st.active && st.space_id) {
-        if (overlay && spaceId === st.space_id) return;
-        spaceId = st.space_id;
-        build(st.owner_username || 'the owner');
-      } else if (!st.active) destroy();
-    } catch (e) {}
-  }, 12000);
-})();
-
-// ============================================================
 // v5: website-wide playtime — 1 minute credited per 60s of visible tab.
 // Sent via the heartbeat RPC (p_minutes, server clamps to 5/min).
 // Playtime IS time on the website (games included, nothing extra for games).
@@ -334,7 +294,8 @@ document.addEventListener('click', (e) => {
 (function sitePlaytime() {
   let pendingMinutes = 0;
   setInterval(() => {
-    if (!document.hidden && getSessionUser()) {
+    // counts while the site is OPEN — even in a background tab (v5.8)
+    if (getSessionUser()) {
       pendingMinutes++;
       // mirror into the local profile ONLY in offline mode — online, the
       // server heartbeat is the source of truth and pull() syncs it down

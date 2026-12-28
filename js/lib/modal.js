@@ -22,6 +22,9 @@ function toast(message, type = 'info') {
 window.playSound = function (kind) {
   try {
     if (localStorage.getItem('v5.sound') === '0') return;
+    // per-event toggles (Settings → Sound): success = rewards, others = notifications
+    if (kind === 'success' && localStorage.getItem('v5.sndReward') === '0') return;
+    if (kind !== 'success' && kind !== 'error' && localStorage.getItem('v5.sndNotif') === '0') return;
     const vol = Math.max(0, Math.min(1, Number(localStorage.getItem('v5.soundVol') || 40) / 100));
     if (!vol) return;
     const ctx = window.__audioCtx || (window.__audioCtx = new (window.AudioContext || window.webkitAudioContext)());

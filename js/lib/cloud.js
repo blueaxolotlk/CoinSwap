@@ -728,6 +728,16 @@ Object.assign(window.Cloud, {
     const { error } = await sb.from('notifications').delete().eq('id', id);
     return error ? { error: error.message } : { ok: true };
   },
+  async clearAllNotifications() {
+    const sb = await this.sb();
+    const { error } = await sb.rpc('app_clear_all_notifications');
+    return error ? { error: error.message } : { ok: true };
+  },
+  async adminBanIp(ip, reason) {
+    const sb = await this.sb();
+    const { error } = await sb.rpc('app_admin_ban_ip', { p_ip: ip, p_reason: reason || '' });
+    return error ? { error: error.message } : { ok: true };
+  },
   async giftCoins(username, amount) {
     const sb = await this.sb();
     const { data, error } = await sb.rpc('app_gift_coins', { p_username: username, p_amount: Math.round(amount) });

@@ -269,7 +269,7 @@ window.V4 = (function () {
       const b = getBindings();
       if (k === b.panic) {
         e.preventDefault();
-        window.open('about:blank');
+        // PANIC = redirect this page only (about:blank/blob are separate tools)
         window.location.href = panicUrl();
       } else if (k === b.cover) {
         e.preventDefault();
@@ -305,7 +305,8 @@ window.V4 = (function () {
     try { if (window.top && window.top !== window) return window.top; } catch (e) {}
     return window;
   }
-  function openAboutBlank(redirectUrl) {
+  function openAboutBlank() {
+    // opens the site in a NEW about:blank window — this page stays untouched
     const w = topWin();
     const win = w.open('about:blank', '_blank');
     if (!win) return { error: 'Popup blocked — allow popups for this site (or click the button again — some browsers need the popup permission once)' };
@@ -314,10 +315,10 @@ window.V4 = (function () {
       '<!DOCTYPE html><html><head><title>Home</title><style>html,body{margin:0;height:100%;overflow:hidden}iframe{border:0;width:100%;height:100vh}</style></head>' +
       '<body><iframe src="' + src + '" allow="clipboard-write; fullscreen" allowfullscreen></iframe></body></html>');
     win.document.close();
-    try { w.location.replace(redirectUrl || 'https://clever.com/login'); } catch (e) { try { window.location.replace(redirectUrl || 'https://clever.com/login'); } catch (e2) {} }
     return { ok: true };
   }
-  function openBlob(redirectUrl) {
+  function openBlob() {
+    // opens the site from a blob: URL in a NEW tab — this page stays untouched
     const w = topWin();
     const html = '<!DOCTYPE html><html><head><title>Home</title><style>html,body{margin:0;height:100%;overflow:hidden}iframe{border:0;width:100%;height:100vh}</style></head>' +
       '<body><iframe src="' + w.location.href + '" allow="clipboard-write; fullscreen" allowfullscreen></iframe></body></html>';
@@ -325,7 +326,6 @@ window.V4 = (function () {
     const url = w.URL.createObjectURL(blob);
     const win = w.open(url, '_blank');
     if (!win) return { error: 'Popup blocked — allow popups for this site (or click the button again — some browsers need the popup permission once)' };
-    setTimeout(() => { try { w.location.replace(redirectUrl || 'https://clever.com/login'); } catch (e) { try { window.location.replace(redirectUrl || 'https://clever.com/login'); } catch (e2) {} } }, 400);
     return { ok: true };
   }
   function setPanicUrl(u) { set(LS.panicUrl, u || 'https://clever.com/login'); }
@@ -366,6 +366,16 @@ window.V4 = (function () {
 
   // init
   ensureKeyListener();
+
+  // games run in focused iframes — the shim forwards keys pressed there so
+  // panic/cover keybinds still work while playing
+  window.addEventListener('message', (e) => {
+    const d = e.data;
+    if (!d || d.type !== 'COINSWAP_KEY' || !d.k) return;
+    const b = getBindings();
+    if (d.k === b.panic) { try { window.location.href = panicUrl(); } catch (er) {} }
+    else if (d.k === b.cover) { toggleCover(); }
+  });
   if (isConfirmLeave()) setConfirmLeave(true);
   const savedD = getDisguise();
   if (savedD && savedD !== 'none') applyDisguise(savedD);

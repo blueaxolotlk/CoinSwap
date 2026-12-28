@@ -112,6 +112,9 @@ img { max-width: 100%; }
 .mb8 { margin-bottom: .5rem; } .mb16 { margin-bottom: 1rem; }
 .hidden { display: none !important; }
 .grid { display: grid; gap: .9rem; grid-template-columns: repeat(auto-fill, minmax(235px, 1fr)); }
+.grid-compact { grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: .6rem; }
+.grid-compact .game-card .game-body h3 { font-size: .85rem; }
+.grid-compact .game-card .game-body p { display: none; }
 .grid2 { display: grid; gap: 1rem; grid-template-columns: repeat(2, 1fr); }
 @media (max-width: 760px) { .grid2 { grid-template-columns: 1fr; } }
 

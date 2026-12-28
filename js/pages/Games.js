@@ -22,7 +22,7 @@ CSPages['games'] = async function (el) {
       <div class="grow"></div>
       <button class="btn ghost sm" id="submit-game-btn">${icon('plus', 13)} Submit your own game</button>
     </div>
-    <div class="grid" id="games-grid"></div>`;
+    <div class="grid ${localStorage.getItem('v5.compactGames') === '1' ? 'grid-compact' : ''}" id="games-grid"></div>`;
 
   const grid = el.querySelector('#games-grid');
   const searchEl = el.querySelector('#game-search');
@@ -225,6 +225,18 @@ const GAME_SHIM = [
   'else{__csApply();}',
   'setTimeout(__csApply,400);setTimeout(__csApply,1200);setTimeout(__csApply,3000);setTimeout(__csApply,6000);',
   'window.addEventListener("resize",function(){__csApply();});',
+  // forward keys to the parent app so panic/cover binds work while playing
+  'document.addEventListener("keydown",function(e){',
+  '  try{',
+  '    var parts=[];',
+  '    if(e.ctrlKey)parts.push("ctrl");if(e.altKey)parts.push("alt");if(e.shiftKey)parts.push("shift");',
+  '    var k=e.key.toLowerCase();',
+  '    if(["control","alt","shift","meta"].indexOf(k)>-1)return;',
+  '    if(k===" ")k="space";',
+  '    parts.push(k);',
+  '    window.parent.postMessage({type:"COINSWAP_KEY",k:parts.join("+")},"*");',
+  '  }catch(er){}',
+  '},true);',
   '})();</' + 'script>',
 ].join('\n');
 
@@ -325,7 +337,7 @@ function launch(el, gameId) {
       const amt = Math.min(E.ECONOMY.sessionXpCap, E.ECONOMY.sessionXp + Math.max(0, totalMins - 5) * E.ECONOMY.sessionXpPerMin);
       const res = E.awardXp(session.id, amt, 'Playing ' + g.name);
       if (res && res.leveledUp) {
-        setTimeout(() => toastSuccess(`${icon('star', 16)} LEVEL UP! You reached level ${res.level}!`), 600);
+        setTimeout(() => toastSuccess('LEVEL UP! You reached level ' + res.level + '!'), 600);
       }
     }
     wrap.remove();
@@ -343,8 +355,8 @@ function launch(el, gameId) {
           localStorage.setItem(key, '1');
           E.awardCoins(session.id, { amount: 5, type: 'game', description: 'First play: ' + g.name });
           const fp = E.awardXp(session.id, 5, 'First play: ' + g.name);
-          toastSuccess(`${icon('coin', 14)} +5 coins — first play prize for trying ${g.name}!`);
-          if (fp && fp.leveledUp) setTimeout(() => toastSuccess(`${icon('star', 16)} LEVEL UP! You reached level ${fp.level}!`), 700);
+          toastSuccess('+5 coins — first play prize for trying ' + g.name + '!');
+          if (fp && fp.leveledUp) setTimeout(() => toastSuccess('LEVEL UP! You reached level ' + fp.level + '!'), 700);
           updateCoins();
         }
       } catch (e) {}
@@ -378,9 +390,9 @@ function launch(el, gameId) {
     }
     const xpRes = xp > 0 ? E.awardXp(session.id, xp, `Played ${g.name}`) : null;
     if (d.score) D.recordGameScore(session.id, g.id, d.score);
-    toastSuccess(`+${coins} coins, +${xp} XP from ${g.name}!`);
+    toastSuccess('+' + coins + ' coins, +' + xp + ' XP from ' + g.name + '!');
     if (xpRes && xpRes.leveledUp) {
-      setTimeout(() => toastSuccess(`${icon('star', 16)} LEVEL UP! You reached level ${xpRes.level}!`), 600);
+      setTimeout(() => toastSuccess('LEVEL UP! You reached level ' + xpRes.level + '!'), 600);
     }
     updateCoins();
     window.dispatchEvent(new Event('coinswap:refresh'));

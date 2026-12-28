@@ -159,11 +159,33 @@ CSPages['auth'] = async function (el) {
     }
   });
 
+  // forgot password → security-question flow (no email needed)
   el.querySelector('#forgot-btn').addEventListener('click', async () => {
-    const email = form.querySelector('[name="identifier"]').value.trim();
-    if (!email) { toastError('Enter your email first'); return; }
-    const res = await supabase.resetPasswordForEmail(email);
-    if (res?.error) toastError(res.error.message);
-    else toastSuccess('Password reset email sent (requires Supabase mode)');
+    const identifier = prompt('Enter your username or email:');
+    if (!identifier || !identifier.trim()) return;
+    let qres;
+    try {
+      const sb2 = await getSupabase();
+      const { data, error } = await sb2.rpc('app_forgot_question', { p_identifier: identifier.trim() });
+      if (error) { toastError(error.message); return; }
+      qres = data;
+    } catch (e) { toastError(e.message); return; }
+    if (!qres || qres.ok === false) {
+      toastError(qres && qres.reason === 'not_set_up'
+        ? 'No security question is set up on that account. Set one up in Settings → Security while logged in.'
+        : 'Could not look up that account.');
+      return;
+    }
+    const answer = prompt(qres.question);
+    if (answer === null) return;
+    if (!answer.trim()) { toastError('Enter your answer'); return; }
+    const newPw = prompt('Answer accepted! Enter your NEW password (leave empty to cancel without changing):');
+    if (newPw === null || newPw === '') { toast('Security answer verified — no password change made.'); return; }
+    try {
+      const sb2 = await getSupabase();
+      const { data, error } = await sb2.rpc('app_forgot_reset', { p_identifier: identifier.trim(), p_answer: answer, p_new_password: newPw });
+      if (error) { toastError(error.message); return; }
+      toastSuccess('Password changed! Log in with your new password.');
+    } catch (e) { toastError(e.message); }
   });
 };

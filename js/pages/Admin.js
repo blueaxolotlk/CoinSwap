@@ -216,10 +216,12 @@ CSPages['admin'] = async function (el) {
     });
     const forceChatBtn = modal.querySelector('#md-forcechat');
     if (forceChatBtn) forceChatBtn.addEventListener('click', async () => {
-      if (!(await confirmDialog('Force-open a conversation with @' + username + '?\nTheir screen will be blocked until you end it.'))) return;
+      if (!(await confirmDialog('Open a conversation with @' + username + '?<br>A normal DM opens on both accounts — either of you can close it with the X.'))) return;
       const res = await Cloud.forceChat(username, '');
       if (res.error) { toastError(res.error); return; }
-      toastSuccess('Forced conversation open — their site is paused');
+      toastSuccess('Conversation opened');
+      location.hash = '#/chat';
+      setTimeout(() => window.dispatchEvent(new CustomEvent('chat:open-space', { detail: { spaceId: res.space_id } })), 800);
     });
   }
 
@@ -340,7 +342,11 @@ CSPages['admin'] = async function (el) {
             <td class="small" style="max-width:340px">${adminEsc(r.description)}</td>
             <td>${r.link ? `<button class="btn ghost tiny" data-link="${adminEsc(r.link)}">${icon(lk.icon, 11)} ${adminEsc(lk.label)}</button>` : '—'}</td>
             <td class="mono tiny">${adminEsc(r.ip || '—')}</td>
-            <td><button class="btn ghost tiny" data-del-row="${r.id}" title="Delete this row">${icon('x', 11)}</button></td>
+            <td style="white-space:nowrap">
+              <button class="btn ghost tiny" data-copy-row="${r.id}" title="Copy this entry">${icon('backpack', 11)}</button>
+              ${r.ip && r.ip !== '—' && r.ip !== '' ? `<button class="btn danger tiny" data-banip-row="${adminEsc(r.ip)}" title="Ban this IP">Ban IP</button>` : ''}
+              <button class="btn ghost tiny" data-del-row="${r.id}" title="Delete this row">${icon('x', 11)}</button>
+            </td>
           </tr>`;
         }).join('')}
         </tbody>
@@ -383,6 +389,24 @@ CSPages['admin'] = async function (el) {
       if (!confirm('Delete this log row?')) return;
       const res = await Cloud.adminDeleteLogRows([Number(b.dataset.delRow)]);
       if (res.error) toastError(res.error); else { toastSuccess('Row deleted'); drawLog(); }
+    }));
+    body.querySelectorAll('[data-copy-row]').forEach(b => b.addEventListener('click', () => {
+      const id = Number(b.dataset.copyRow);
+      const r = rows.find(x => x.id === id);
+      if (!r) return;
+      const txt = JSON.stringify(r, null, 2);
+      (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(
+        () => toastSuccess('Log entry copied'),
+        () => { const ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); toastSuccess('Log entry copied'); });
+    }));
+    body.querySelectorAll('[data-banip-row]').forEach(b => b.addEventListener('click', async () => {
+      const reason = prompt('Ban IP ' + b.dataset.banipRow + ' — reason (shown in logs):');
+      if (reason === null) return;
+      if (!reason.trim()) { toastError('A reason is required'); return; }
+      const res = await Cloud.adminBanIp(b.dataset.banipRow, reason.trim());
+      if (res.error) { toastError(res.error); return; }
+      toastSuccess('IP banned');
+      drawLog();
     }));
     body.querySelector('#log-del-selected').addEventListener('click', async () => {
       const ids = [...body.querySelectorAll('.log-row-check:checked')].map(c => Number(c.dataset.id));
@@ -450,9 +474,9 @@ CSPages['admin'] = async function (el) {
     const res = await Cloud.adminListCodes();
     if (res.error) { body.innerHTML = `<div class="empty-state">${adminEsc(res.error)}</div>`; return; }
     const codes = res.codes || [];
-    const pending = codes.filter(c => c.kind === 'custom' && !c.approved);
+    const pending = codes.filter(c => c.kind === 'custom' && !c.approved && !c.rejected);
     body.innerHTML = `
-      <div class="card mb16" style="padding:12px 16px"><span class="small">${codes.length} referral code(s) — ${pending.length} awaiting approval. Referrers earn 250 coins per signup.</span></div>
+      <div class="card mb16" style="padding:12px 16px"><span class="small">${codes.length} referral code(s) — ${pending.length} awaiting approval. Referrers earn 75 coins at signup + 25 per hour of the referred player's playtime, for 2 weeks. The referred get a fixed 100 (set per custom code below).</span></div>
       <div class="card" style="padding:0;overflow:auto">
       <table class="admin-grid">
         <thead><tr><th>Code</th><th>Type</th><th>Owner</th><th>Status</th><th>Uses</th><th>Created</th><th>Actions</th></tr></thead>
@@ -461,7 +485,7 @@ CSPages['admin'] = async function (el) {
           <td class="mono"><b>${adminEsc(c.code)}</b></td>
           <td>${c.kind}</td>
           <td class="mono tiny">@${adminEsc(c.owner_username || '—')}</td>
-          <td>${c.kind === 'auto' ? '<span class="badge active">auto</span>' : (c.approved ? '<span class="badge active">approved</span>' : '<span class="badge rare">pending</span>')}</td>
+          <td>${c.kind === 'auto' ? '<span class="badge active">auto</span>' : (c.approved ? '<span class="badge active">approved</span>' : (c.rejected ? '<span class="badge rare">rejected</span>' : '<span class="badge rare">pending</span>'))}</td>
           <td>${c.uses}</td>
           <td class="tiny">${fmtWhen(c.created_at)}</td>
           <td>${c.kind === 'custom' && !c.approved ? `<div class="row" style="gap:4px">
@@ -643,24 +667,25 @@ CSPages['admin'] = async function (el) {
   async function drawRoles() {
     const client = await getSupabase();
     if (!client) { body.innerHTML = '<div class="empty-state">Online mode required.</div>'; return; }
-    const { data: roles } = await client.rpc('app_list_roles');
     const users = cachedUsers.length ? cachedUsers : (await Cloud.adminUsers()).users || [];
+    const { data: rp } = await client.rpc('app_admin_get_role_perms');
+    const rolePerms = {};
+    (rp || []).forEach(r => { rolePerms[r.role] = r.perms || []; });
+    if (!rolePerms.admin) rolePerms.admin = ALL_PERMS.slice();
+    if (!rolePerms.member) rolePerms.member = [];
+    const editable = ['admin', 'member'];
     body.innerHTML = `
       <div class="card mb16" style="padding:12px">
-        <h3 style="margin:0 0 .5rem">Custom roles</h3>
-        ${(roles || []).map(r => `
-          <div class="row-between card mb8" style="padding:8px 12px">
-            <div><b style="color:${adminEsc(r.color)}">${adminEsc(r.name)}</b> <span class="tiny muted">${(r.permissions || []).length} permission(s)</span><br>
-            <span class="tiny muted">${adminEsc((r.permissions || []).join(', ')) || 'none'}</span></div>
-            <button class="btn danger tiny" data-del-role="${r.id}">Delete</button>
-          </div>`).join('') || '<div class="tiny muted mb8">No custom roles yet.</div>'}
-        <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
-          <input class="input" id="role-name" placeholder="Role name" style="max-width:160px">
-          <select class="input" id="role-perm" style="max-width:220px">${ALL_PERMS.map(p => `<option value="${p}">${p}</option>`).join('')}</select>
-          <input class="input" id="role-color" type="color" value="#7c8cff" style="max-width:52px;padding:2px">
-          <button class="btn primary sm" id="role-add">Create role</button>
-        </div>
-        <div class="tiny muted mt8">All permissions: ${ALL_PERMS.join(' · ')}</div>
+        <h3 style="margin:0 0 .2rem">Role permissions</h3>
+        <p class="tiny muted mb8">The owner always has every permission. Tick what each role can do — changes apply live.</p>
+        ${editable.map(role => `
+          <div class="card mb8" style="padding:10px 12px">
+            <b>${role === 'admin' ? 'Admin' : 'Member'}</b> <span class="tiny muted">— ${rolePerms[role].length} permission(s)</span>
+            <div class="row mt8" style="gap:10px;flex-wrap:wrap">
+              ${ALL_PERMS.map(p => `<label class="tiny" style="display:flex;gap:4px;align-items:center"><input type="checkbox" class="rp-perm" data-role="${role}" value="${p}" ${rolePerms[role].includes(p) ? 'checked' : ''}> ${p}</label>`).join('')}
+            </div>
+            <button class="btn primary sm mt8" data-save-role="${role}">Save ${role} permissions</button>
+          </div>`).join('')}
       </div>
       <div class="card" style="padding:12px">
         <h3 style="margin:0 0 .5rem">Assign access to a user</h3>
@@ -675,19 +700,12 @@ CSPages['admin'] = async function (el) {
         </div>
         <button class="btn primary sm mt8" id="acc-save">Save user access</button>
       </div>`;
-    body.querySelectorAll('[data-del-role]').forEach(b => b.addEventListener('click', async () => {
-      if (!confirm('Delete this role?')) return;
-      const { error } = await client.rpc('app_admin_delete_role', { p_id: Number(b.dataset.delRole) });
-      if (error) toastError(error.message); else { toastSuccess('Role deleted'); drawRoles(); }
+    body.querySelectorAll('[data-save-role]').forEach(b => b.addEventListener('click', async () => {
+      const role = b.dataset.saveRole;
+      const perms = [...body.querySelectorAll('.rp-perm[data-role="' + role + '"]:checked')].map(c => c.value);
+      const { error } = await client.rpc('app_admin_set_role_perms', { p_role: role, p_perms: perms });
+      if (error) toastError(error.message); else toastSuccess(role + ' permissions saved');
     }));
-    body.querySelector('#role-add').addEventListener('click', async () => {
-      const name = body.querySelector('#role-name').value.trim();
-      if (!name) { toastError('Name required'); return; }
-      const { error } = await client.rpc('app_admin_save_role', {
-        p_id: 0, p_name: name, p_permissions: [body.querySelector('#role-perm').value],
-        p_color: body.querySelector('#role-color').value });
-      if (error) toastError(error.message); else { toastSuccess('Role created'); drawRoles(); }
-    });
     body.querySelector('#acc-save').addEventListener('click', async () => {
       const perms = [...body.querySelectorAll('.acc-perm:checked')].map(c => c.value);
       const { error } = await client.rpc('app_admin_set_user_access', {
@@ -707,15 +725,9 @@ CSPages['admin'] = async function (el) {
     const search = drawSubmissions._search || '';
     const { data, error } = await client.rpc('app_list_submissions', { p_status: status, p_kind: kind, p_search: search });
     if (error) { body.innerHTML = `<div class="empty-state">${adminEsc(error.message)}</div>`; return; }
-    const rewardCfg = await Cloud.getConfig('submission_reward');
-    const reward = rewardCfg || 750;
     body.innerHTML = `
       <div class="card mb8" style="padding:10px 14px"><div class="row-between">
-        <span class="small">Creator reward for approved games: <b style="color:var(--gold)">${icon('coin', 12)} ${reward}</b></span>
-        <div class="row" style="gap:6px">
-          <input class="input" id="reward-new" type="number" min="0" max="100000" placeholder="New amount" style="max-width:120px">
-          <button class="btn ghost sm" id="reward-save">Change reward</button>
-        </div>
+        <span class="small">When you approve a submission, you choose the creator's coin reward based on how good it is.</span>
       </div></div>
       <div class="row mb8" style="gap:8px;align-items:center">
         <input class="input" id="sub-search" placeholder="Search submissions…" value="${adminEsc(search)}" style="max-width:260px">
@@ -742,7 +754,7 @@ CSPages['admin'] = async function (el) {
           <div class="row mt8" style="gap:8px;flex-wrap:wrap">
             ${s.code_len > 0 ? `<button class="btn ghost tiny" data-inspect="${s.id}">Inspect code (${s.code_len} chars)</button>` : ''}
             ${s.status === 'pending' ? `
-              <button class="btn primary tiny" data-review="${s.id}" data-act="approved">Approve (creator gets ${reward})</button>
+              <button class="btn primary tiny" data-review="${s.id}" data-act="approved" data-title="${adminEsc(s.title)}">Approve</button>
               <button class="btn ghost tiny" data-review="${s.id}" data-act="rejected">Reject</button>
               <button class="btn ghost tiny" data-review="${s.id}" data-act="dismissed">Dismiss</button>` : ''}
           </div>
@@ -772,9 +784,17 @@ CSPages['admin'] = async function (el) {
       openModal(`<h2>Submission code</h2><pre style="max-height:400px;overflow:auto;white-space:pre-wrap;font-size:.75rem">${adminEsc(code || '(none)')}</pre>`);
     }));
     body.querySelectorAll('[data-review]').forEach(b => b.addEventListener('click', async () => {
-      if (!confirm((b.dataset.act === 'approved' ? 'Approve' : b.dataset.act) + ' this submission?')) return;
-      const { error } = await client.rpc('app_review_submission', { p_id: Number(b.dataset.review), p_action: b.dataset.act, p_note: '' });
-      if (error) toastError(error.message); else { toastSuccess('Done'); drawSubmissions(); }
+      let reward = 0;
+      if (b.dataset.act === 'approved') {
+        const v = prompt('Creator reward for "' + b.dataset.title + '" (coins, based on how good it is):', '100');
+        if (v === null) return;
+        reward = parseInt(v);
+        if (!Number.isFinite(reward) || reward < 0) { toastError('Enter a valid amount'); return; }
+      } else {
+        if (!confirm(b.dataset.act + ' this submission?')) return;
+      }
+      const { error } = await client.rpc('app_review_submission', { p_id: Number(b.dataset.review), p_action: b.dataset.act, p_note: '', p_reward: reward });
+      if (error) toastError(error.message); else { toastSuccess(b.dataset.act === 'approved' ? 'Approved — creator gets ' + reward + ' coins' : 'Done'); drawSubmissions(); }
     }));
   }
 
