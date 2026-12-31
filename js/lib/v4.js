@@ -72,7 +72,8 @@ window.V4 = (function () {
   function startHeartbeat() {
     stopHeartbeat();
     heartbeat();
-    heartbeatTimer = setInterval(heartbeat, 30000);
+    // 15s: presence/online list, playtime, streaks and last-seen all stay fresh
+    heartbeatTimer = setInterval(heartbeat, 15000);
   }
   function stopHeartbeat() { if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; } }
 
@@ -210,7 +211,8 @@ window.V4 = (function () {
     coverEl.style.cssText = 'position:fixed;inset:0;z-index:999999;display:none;background:#fff;cursor:default';
     coverEl.innerHTML = '<img style="width:100%;height:100%;object-fit:cover" alt="">';
     document.body.appendChild(coverEl);
-    coverEl.addEventListener('click', () => { if (coverManual) toggleCover(false); });
+    // clicking the cover always hides it (manual or auto)
+    coverEl.addEventListener('click', () => { coverManual = false; toggleCover(false); });
     return coverEl;
   }
   function coverImageUrl() {

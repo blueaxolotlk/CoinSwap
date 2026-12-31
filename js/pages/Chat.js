@@ -381,7 +381,7 @@ CSPages['chat'] = async function (el) {
     const dmList = el.querySelector('#dm-list');
     const gList = el.querySelector('#group-list');
     const sList = el.querySelector('#server-list');
-    const dms = spaces.filter(s => s.kind === 'dm');
+    const dms = spaces.filter(s => s.kind === 'dm' || s.kind === 'forced');
     const groups = spaces.filter(s => s.kind === 'group');
     const servers = spaces.filter(s => s.kind === 'server');
     el.querySelector('#server-section').style.display = servers.length ? '' : 'none';
@@ -418,8 +418,19 @@ CSPages['chat'] = async function (el) {
     });
   }
 
-  // close a DM / leave a group — removes it from your rail (other user keeps theirs)
+  // close a DM / leave a group — forced conversations close for BOTH sides
   async function closeSpace(id) {
+    const sp = spaces.find(s2 => s2.id === id);
+    if (sp && sp.kind === 'forced') {
+      if (!confirm('Close this conversation? It disappears for BOTH of you.')) return;
+      const sb = await getSupabase();
+      const res = sb ? await sb.rpc('app_close_forced_chat', { p_space_id: id }) : { error: 'Offline' };
+      if (res && res.error) { toastError(res.error.message || res.error); return; }
+      if (currentSpace === id) { currentSpace = 'global'; await selectSpace('global'); }
+      await loadSpaces();
+      toastSuccess('Conversation closed for both');
+      return;
+    }
     if (!confirm('Close this conversation? It will disappear from your list. The other person keeps theirs, and they can message you again later.')) return;
     const res = await Cloud.chatCloseSpace(id);
     if (res.error) { toastError(res.error); return; }

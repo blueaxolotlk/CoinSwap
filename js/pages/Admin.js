@@ -50,6 +50,16 @@ CSPages['admin'] = async function (el) {
   let cachedUsers = [];
 
   // ---------------- users ----------------
+  function lastOnlineLabel(iso) {
+    if (!iso) return 'never';
+    const s = (Date.now() - new Date(iso).getTime()) / 1000;
+    if (s < 90) return 'just now';
+    if (s < 3600) return Math.round(s / 60) + 'm ago';
+    if (s < 86400) return Math.round(s / 3600) + 'h ago';
+    if (s < 86400 * 30) return Math.round(s / 86400) + 'd ago';
+    return new Date(iso).toLocaleDateString();
+  }
+
   async function drawUsers() {
     const q = (drawUsers._q || '').trim();
     const res = await Cloud.adminSearchUsers(q);
@@ -66,7 +76,7 @@ CSPages['admin'] = async function (el) {
       </div></div>
       <div class="card" style="padding:0;overflow:auto">
       <table class="admin-grid">
-        <thead><tr><th>User</th><th>Username</th><th>Email</th><th>Role</th><th>Status</th><th>Coins</th><th>Level</th><th>Joined</th><th>Actions</th></tr></thead>
+        <thead><tr><th>User</th><th>Username</th><th>Email</th><th>Role</th><th>Status</th><th>Coins</th><th>Level</th><th>Joined</th><th>Last online</th><th>Actions</th></tr></thead>
         <tbody>
         ${cachedUsers.map(u => `<tr>
           <td><b>${adminEsc(idp ? idp.name(u) : (u.display_name || u.username))}</b>${u.active_punishments ? ' <span class="badge rare">punished</span>' : ''}</td>
@@ -77,6 +87,7 @@ CSPages['admin'] = async function (el) {
           <td style="color:var(--gold)">${(u.coins || 0).toLocaleString()}</td>
           <td>${u.level || 1}</td>
           <td class="tiny">${new Date(u.created_at).toLocaleDateString()}</td>
+          <td class="tiny" title="${u.last_seen ? adminEsc(new Date(u.last_seen).toLocaleString()) : 'never'}">${adminEsc(lastOnlineLabel(u.last_seen))}</td>
           <td>
             <div class="row" style="gap:4px">
               <button class="btn ghost sm" data-detail="${adminEsc(u.username)}" title="Full profile">Detail</button>
@@ -216,7 +227,7 @@ CSPages['admin'] = async function (el) {
     });
     const forceChatBtn = modal.querySelector('#md-forcechat');
     if (forceChatBtn) forceChatBtn.addEventListener('click', async () => {
-      if (!(await confirmDialog('Open a conversation with @' + username + '?<br>A normal DM opens on both accounts — either of you can close it with the X.'))) return;
+      if (!(await confirmDialog('Open a conversation with @' + username + '?<br>A new conversation opens on both accounts — either side can close it with the X (closes for both).'))) return;
       const res = await Cloud.forceChat(username, '');
       if (res.error) { toastError(res.error); return; }
       toastSuccess('Conversation opened');
@@ -490,7 +501,8 @@ CSPages['admin'] = async function (el) {
           <td class="tiny">${fmtWhen(c.created_at)}</td>
           <td>${c.kind === 'custom' && !c.approved ? `<div class="row" style="gap:4px">
             <button class="btn primary sm" data-approve="${adminEsc(c.code)}">Approve</button>
-            <button class="btn danger sm" data-reject="${adminEsc(c.code)}">Reject</button></div>` : '—'}</td>
+            <button class="btn danger sm" data-reject="${adminEsc(c.code)}">Reject</button>
+            <button class="btn ghost sm" data-price="${adminEsc(c.code)}" title="Set the referred user's one-time bonus">Set price</button></div>` : '—'}</td>
         </tr>`).join('')}
         </tbody>
       </table></div>`;
@@ -504,6 +516,17 @@ CSPages['admin'] = async function (el) {
       const res = await Cloud.adminApproveCode(b.dataset.reject, false);
       if (res.error) { toastError(res.error); return; }
       toastSuccess('Code rejected');
+      drawReferrals();
+    }));
+    body.querySelectorAll('[data-price]').forEach(b => b.addEventListener('click', async () => {
+      const v = prompt('Fixed welcome bonus for the REFERRED on code "' + b.dataset.price + '" (coins, default 100):', '100');
+      if (v === null) return;
+      const n = parseInt(v);
+      if (!Number.isFinite(n) || n < 0) { toastError('Invalid amount'); return; }
+      const sb = await getSupabase();
+      const { error } = await sb.rpc('app_admin_set_code_price', { p_code: b.dataset.price, p_reward: n });
+      if (error) { toastError(error.message); return; }
+      toastSuccess('Referred bonus for "' + b.dataset.price + '" set to ' + n);
       drawReferrals();
     }));
   }
