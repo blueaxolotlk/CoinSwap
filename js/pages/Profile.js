@@ -79,12 +79,15 @@ CSPages['profile'] = async function (el) {
 
         <div class="card mt16" id="referral-card" style="display:none">
           <div class="section-title" style="margin-top:0">${icon('gift', 16)} Referrals</div>
-          <p class="tiny muted">Share your code — when someone signs up with it, they get a <b style="color:var(--gold)">welcome bonus</b> and you get <b style="color:var(--gold)">75 coins</b> instantly + <b>25 coins per hour</b> of their playtime for 2 weeks.</p>
+          <p class="tiny muted">Share your code — when someone signs up with it, they get a <b style="color:var(--gold)">welcome bonus</b> (100 coins, more for custom codes) and you get <b style="color:var(--gold)">75 coins</b> instantly + <b>25 coins per hour</b> of their playtime for 2 weeks.</p>
           <div class="row mb8">
             <input class="input mono" id="my-referral" readonly style="letter-spacing:.3em;font-weight:700" placeholder="…">
-            <button class="btn primary sm" id="copy-referral">Copy</button>
+            <button class="btn primary sm" id="copy-referral">Copy code</button>
+            <button class="btn ghost sm" id="copy-reflink" title="Copy a share link that auto-fills your code on signup">Copy link</button>
           </div>
-          <div class="field">
+          <div id="referral-stats" class="tiny muted mb8">Loading referral stats…</div>
+          <div id="referral-list"></div>
+          <div class="field mt8">
             <label>Want a custom code? (owner approval required)</label>
             <div class="row">
               <input class="input" id="custom-code" maxlength="15" placeholder="e.g. FLYHIGH">
@@ -194,17 +197,47 @@ CSPages['profile'] = async function (el) {
     refCard.style.display = '';
     const codeRes = await Cloud.getMyReferralCode();
     if (codeRes.ok) el.querySelector('#my-referral').value = codeRes.code;
+    const copyText = async (t, msg) => {
+      try { await navigator.clipboard.writeText(t); toastSuccess(msg); }
+      catch (e) { prompt('Copy this:', t); }
+    };
     el.querySelector('#copy-referral').addEventListener('click', async () => {
       const code = el.querySelector('#my-referral').value;
-      try { await navigator.clipboard.writeText(code); toastSuccess('Code ' + code + ' copied!'); }
-      catch (e) { prompt('Your referral code:', code); }
+      copyText(code, 'Code ' + code + ' copied!');
     });
+    el.querySelector('#copy-reflink').addEventListener('click', async () => {
+      const code = el.querySelector('#my-referral').value;
+      const base = (location.origin && location.origin !== 'null' && !location.origin.startsWith('file'))
+        ? location.origin + location.pathname
+        : 'https://cdn.jsdelivr.net/gh/blueaxolotlk/CoinSwap@main/index.svg';
+      copyText(base + '?ref=' + code, 'Share link copied — anyone who opens it gets your code filled in!');
+    });
+    // stats + referred list + custom code status
+    const stats = await Cloud.referralStats();
+    const statsEl = el.querySelector('#referral-stats');
+    const listEl = el.querySelector('#referral-list');
+    if (!stats.error) {
+      statsEl.innerHTML = '<b>' + (stats.total_referred || 0) + '</b> friend' + ((stats.total_referred || 0) === 1 ? '' : 's') + ' joined · <b style="color:var(--gold)">' + (stats.coins_earned || 0).toLocaleString() + ' coins</b> earned · <b>' + (stats.active_referred || 0) + '</b> still earning';
+      const rows = stats.referred || [];
+      listEl.innerHTML = rows.length ? rows.map(r =>
+        '<div class="row-between tiny" style="padding:4px 0;border-top:1px solid var(--border)">' +
+        '<span>@' + chatEsc(r.username) + (r.active ? ' <span class="badge" style="font-size:.6rem">earning</span>' : ' <span class="tiny muted">(2 weeks over)</span>') + '</span>' +
+        '<span class="muted">joined ' + D.fmtAgo(r.joined) + ' · paid you <b style="color:var(--gold)">' + (r.paid || 0) + '</b></span></div>').join('') : '';
+    } else {
+      statsEl.textContent = '';
+    }
+    // custom code status
+    const customEl = el.querySelector('#custom-status');
+    if (stats.custom_code && !stats.custom_code.none) {
+      const cc = stats.custom_code;
+      customEl.innerHTML = 'Your custom code <b class="mono">' + chatEsc(cc.code) + '</b> is ' + (cc.approved ? '<b style="color:var(--mint)">approved</b> — it works alongside your normal one.' : cc.rejected ? 'rejected by the owner.' : 'waiting for owner approval.');
+    }
     el.querySelector('#request-custom').addEventListener('click', async () => {
       const code = el.querySelector('#custom-code').value.trim();
       if (!code) { toastError('Type the custom code you want'); return; }
       const res = await Cloud.requestCustomCode(code);
       if (res.error) { toastError(res.error); return; }
-      el.querySelector('#custom-status').textContent = 'Requested "' + res.code + '" — waiting for owner approval.';
+      customEl.textContent = 'Requested "' + res.code + '" — waiting for owner approval.';
       toastSuccess('Custom code requested');
     });
   }

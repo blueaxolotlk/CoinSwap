@@ -15,6 +15,7 @@ CSPages['leaderboards'] = async function (el) {
       <button class="tab" data-cat="level">${icon('zap', 14)} Level</button>
       <button class="tab" data-cat="playtime">${icon('clock', 14)} Playtime</button>
       <button class="tab" data-cat="streak">${icon('flame', 14)} Streak</button>
+      <button class="tab" data-cat="referral">${icon('gift', 14)} Referrals</button>
     </div>
     <div class="tabs tabs-borderless" id="pt-periods" style="display:none">
       ${['all', 'daily', 'weekly', 'monthly'].map((p, i) => `<button class="tab${i === 0 ? ' active' : ''}" data-period="${p}">${p === 'all' ? 'All time' : p[0].toUpperCase() + p.slice(1)}</button>`).join('')}
@@ -25,6 +26,7 @@ CSPages['leaderboards'] = async function (el) {
   let cloudRows = null;
   let ptRows = null;      // server playtime leaderboard rows for the chosen period
   let streakRows = null;  // server streak leaderboard rows
+  let referralRows = null; // server referral leaderboard rows
   let ptPeriod = 'all';
   let followingSet = new Set();
   if (window.Cloud) {
@@ -50,6 +52,12 @@ CSPages['leaderboards'] = async function (el) {
     return res.error ? [] : (res.rows || []);
   }
 
+  async function loadReferrals() {
+    if (!cloudMode) return [];
+    const res = await Cloud.referralLeaderboard();
+    return res.error ? [] : (res.rows || []);
+  }
+
   async function catKey(cat) {
     if (cat === 'playtime' && cloudMode) {
       if (!ptRows) ptRows = await loadPlaytime(ptPeriod);
@@ -61,6 +69,11 @@ CSPages['leaderboards'] = async function (el) {
       if (!streakRows) streakRows = await loadStreaks();
       return streakRows;
     }
+    if (cat === 'referral') {
+      if (!cloudMode) return [];
+      if (!referralRows) referralRows = await loadReferrals();
+      return referralRows;
+    }
     if (cloudMode && cloudRows) {
       const col = { coins: 'total_coins_earned', xp: 'xp', level: 'level', playtime: 'total_playtime_minutes' }[cat] || 'total_coins_earned';
       return cloudRows.slice().sort((a, b) => (b[col] || 0) - (a[col] || 0));
@@ -71,6 +84,22 @@ CSPages['leaderboards'] = async function (el) {
   async function draw(cat) {
     const idp = window.EIdentity;
     let list = await catKey(cat);
+    if (cat === 'referral') {
+      // server rows: { username, display_name, display_mode, coins_earned, referred }
+      const el2 = el.querySelector('#lb-list');
+      if (!list.length) { el2.innerHTML = '<div class="empty-state">No referral earnings yet — share your code from your profile!</div>'; return; }
+      el2.innerHTML = list.slice(0, 25).map((p, i) => {
+        const medal = i === 0 ? 'top' : i === 1 ? 'silver' : i === 2 ? 'bronze' : '';
+        const shown = idp ? idp.name(p) : p.username;
+        return `<div class="lb-row">
+          <span class="lb-rank ${medal}">${i + 1}</span>
+          <div class="avatar avatar-sm" style="background:var(--accent-soft);display:flex;align-items:center;justify-content:center">${(p.username || '?')[0].toUpperCase()}</div>
+          <div class="grow"><b>${idp ? idp.escHtml(shown) : p.username}</b> <span class="tiny muted">@${idp ? idp.escHtml(p.username) : p.username}</span> <span class="tiny muted">· ${p.referred || 0} joined</span></div>
+          <span class="nowrap" style="font-weight:700;color:var(--gold)">${(p.coins_earned || 0).toLocaleString()} ${icon('coin', 12)}</span>
+        </div>`;
+      }).join('');
+      return;
+    }
     const col = { coins: 'total_coins_earned', xp: 'xp', level: 'level', playtime: 'minutes', streak: 'streak' }[cat] || 'total_coins_earned';
     if (cat !== 'playtime' && cat !== 'streak') {
       // fictional members (owner-created) join the local boards

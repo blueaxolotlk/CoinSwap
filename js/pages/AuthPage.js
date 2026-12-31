@@ -38,6 +38,28 @@ CSPages['auth'] = async function (el) {
   const form = el.querySelector('#auth-form');
   const submit = el.querySelector('#auth-submit');
 
+  // referral share links: ?ref=CODE (the SVG build reads the parent URL,
+  // plain index.html reads its own) — prefill the register field
+  (function prefillRef() {
+    let ref = '';
+    try { ref = new URLSearchParams(location.search).get('ref') || ''; } catch (e) {}
+    if (!ref) {
+      try { ref = new URLSearchParams(window.parent.location.search).get('ref') || ''; } catch (e2) {}
+    }
+    if (!ref) { try { ref = sessionStorage.getItem('cs.ref') || ''; } catch (e3) {} }
+    if (ref) {
+      ref = ref.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 15);
+      if (ref) {
+        try { sessionStorage.setItem('cs.ref', ref); } catch (e4) {}
+        const rf = form.querySelector('[name="referral"]');
+        if (rf) rf.value = ref;
+        const submitBtn = el.querySelector('[data-tab="register"]');
+        if (submitBtn) submitBtn.click();
+        toastSuccess('Referral code ' + ref + ' applied!');
+      }
+    }
+  })();
+
   el.querySelectorAll('.tab').forEach(t => {
     t.addEventListener('click', () => {
       el.querySelectorAll('.tab').forEach(x => x.classList.remove('active'));

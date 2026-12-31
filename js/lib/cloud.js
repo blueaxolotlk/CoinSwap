@@ -297,6 +297,18 @@ window.Cloud = {
     if (error) return { error: error.message };
     return { ok: true, code: data.code };
   },
+  async referralStats() {
+    const sb = await this.sb();
+    const { data, error } = await sb.rpc('app_referral_stats');
+    if (error) return { error: error.message };
+    return data || {};
+  },
+  async referralLeaderboard() {
+    const sb = await this.sb();
+    const { data, error } = await sb.rpc('app_referral_leaderboard');
+    if (error) return { error: error.message };
+    return { rows: data || [] };
+  },
 
   // ---------- login by username (email-or-username login) ----------
   async loginLookup(username) {
