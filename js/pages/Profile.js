@@ -79,7 +79,7 @@ CSPages['profile'] = async function (el) {
 
         <div class="card mt16" id="referral-card" style="display:none">
           <div class="section-title" style="margin-top:0">${icon('gift', 16)} Referrals</div>
-          <p class="tiny muted">Share your code — when someone signs up with it, they get a <b style="color:var(--gold)">welcome bonus</b> (100 coins, more for custom codes) and you get <b style="color:var(--gold)">75 coins</b> instantly + <b>25 coins per hour</b> of their playtime for 2 weeks.</p>
+          <p class="tiny muted">Share your code — when someone signs up with it, they get a <b style="color:var(--gold)">50 coin welcome bonus</b> (more for custom codes) and you get <b style="color:var(--gold)">25 coins</b> instantly + <b>5 coins per hour</b> of their playtime for 2 weeks.</p>
           <div class="row mb8">
             <input class="input mono" id="my-referral" readonly style="letter-spacing:.3em;font-weight:700" placeholder="…">
             <button class="btn primary sm" id="copy-referral">Copy code</button>
@@ -225,7 +225,7 @@ CSPages['profile'] = async function (el) {
         '<span>@' + chatEsc(r.username) + (r.active ? ' <span class="badge" style="font-size:.6rem">earning</span>' : ' <span class="tiny muted">(2 weeks over)</span>') + '</span>' +
         '<span class="muted">joined ' + D.fmtAgo(r.joined) + ' · paid you <b style="color:var(--gold)">' + (r.paid || 0) + '</b></span></div>').join('') : '';
       // milestone track: bonus coins at 5 / 10 / 25 referrals (auto-paid)
-      const MILES = [[5, 500], [10, 2000], [25, 10000]];
+      const MILES = [[5, 250], [10, 750], [25, 2500]];
       const refd = stats.total_referred || 0;
       const nextM = MILES.find(m => refd < m[0]);
       const mHtml = MILES.map(m => {

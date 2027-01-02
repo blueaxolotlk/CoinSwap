@@ -174,6 +174,17 @@ window.addEventListener('coinswap:refresh', () => {
 });
 handleRoute();
 
+// if a ban/deletion forced a sign-out, tell the user why (once)
+(function () {
+  try {
+    const reason = localStorage.getItem('v5.kickReason');
+    if (reason) {
+      localStorage.removeItem('v5.kickReason');
+      setTimeout(() => toastError(reason), 800);
+    }
+  } catch (e) {}
+})();
+
 // ============================================================
 // v5: global profile popup — works anywhere a username is shown.
 // Any element with .id-clickable[data-user] opens it.

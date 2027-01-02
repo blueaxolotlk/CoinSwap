@@ -570,7 +570,7 @@ CSPages['chat'] = async function (el) {
     poll = setInterval(() => {
       if (!document.contains(listEl)) { clearInterval(poll); poll = null; return; }
       fn().catch(() => {});
-    }, 4000);
+    }, 2500);
   }
 
   // ---------- profile popup (global) ----------

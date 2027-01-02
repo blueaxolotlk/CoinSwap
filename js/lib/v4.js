@@ -38,6 +38,15 @@ window.V4 = (function () {
       const minutes = window.__takePendingPlaytime ? window.__takePendingPlaytime() : 0;
       const pip = Cloud.myIp ? await Cloud.myIp() : '';
       const { data } = await client.rpc('app_heartbeat', { p_seen: visibilityState(), p_activity: showAct ? currentActivity : null, p_minutes: minutes, p_ip: pip || '' });
+      // banned / deleted account: the server tells us instantly — sign out now
+      if (data && data.ok === false && data.banned) {
+        try { if (client.auth && client.auth.signOut) await client.auth.signOut(); } catch (e2) {}
+        localStorage.removeItem('coinswap.v2.session');
+        try { localStorage.removeItem('sb-hwxxwflbvpfimgcmauwl-auth-token'); } catch (e2) {}
+        try { localStorage.setItem('v5.kickReason', 'Your account is banned.'); } catch (e2) {}
+        location.reload();
+        return;
+      }
       // server revoked our sessions (Danger Zone) → sign out this device
       if (data && data.ok && typeof data.epoch === 'number') {
         const known = Number(localStorage.getItem('v5.sessionEpoch') || '-1');
@@ -66,14 +75,31 @@ window.V4 = (function () {
         }
         if (typeof updateCoins === 'function') updateCoins();
       }
-    } catch (e) { /* offline mode: heartbeat skipped */ }
+    } catch (e) {
+      // heartbeat failed — if the session is actually gone (deleted account),
+      // find out NOW instead of waiting for a page reload
+      try {
+        const client2 = await sb();
+        if (client2 && client2.auth && client2.auth.getUser) {
+          const u = await client2.auth.getUser();
+          if (u && u.error) {
+            if (client2.auth.signOut) await client2.auth.signOut();
+            localStorage.removeItem('coinswap.v2.session');
+            try { localStorage.removeItem('sb-hwxxwflbvpfimgcmauwl-auth-token'); } catch (e2) {}
+            try { localStorage.setItem('v5.kickReason', 'Your account was deleted.'); } catch (e2) {}
+            location.reload();
+            return;
+          }
+        }
+      } catch (e2) { /* offline mode: heartbeat skipped */ }
+    }
   }
 
   function startHeartbeat() {
     stopHeartbeat();
     heartbeat();
-    // 15s: presence/online list, playtime, streaks and last-seen all stay fresh
-    heartbeatTimer = setInterval(heartbeat, 15000);
+    // 8s: bans/revocations show up fast; playtime and streaks stay fresh
+    heartbeatTimer = setInterval(heartbeat, 8000);
   }
   function stopHeartbeat() { if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; } }
 
@@ -336,6 +362,8 @@ window.V4 = (function () {
   // Auto cover: the moment the tab is hidden the cover goes up, and it STAYS
   // up when you come back — click anywhere to dismiss. (Auto-hiding it on
   // return made it pointless: nobody ever saw it.)
+  // Also: a heartbeat fires the moment the tab is visible again, so bans,
+  // revocations and balance changes land instantly on return.
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       if (isAutoDisguise()) {
@@ -344,6 +372,7 @@ window.V4 = (function () {
       }
       if (isAutoCover()) showCover();
     } else {
+      heartbeat();
       if (isAutoDisguise()) applyDisguise('none');
       if (isAutoCover() && coverEl && coverEl.style.display !== 'none') {
         // keep the cover up — a click dismisses it (coverManual=false)
