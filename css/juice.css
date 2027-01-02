@@ -454,3 +454,113 @@ html.reduce-motion #content.page-enter { animation: none; }
 /* mention pills pop like Discord */
 .chat3-messages .mention { border-radius: 5px; padding: 0 5px; }
 .chat3-messages .mention:hover { filter: brightness(1.2); }
+
+/* ============================================================
+   v5.12.2 — global styling polish
+   Same identity (dark + gold), tighter execution everywhere.
+   Everything uses theme variables so the light theme adapts.
+   ============================================================ */
+
+/* ---------- foundations ---------- */
+::selection { background: rgba(242,182,60,.28); color: #fff; }
+:root[data-theme="light"] ::selection { background: rgba(242,182,60,.35); color: #1c1302; }
+html { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+:focus-visible { outline: 2px solid rgba(242,182,60,.6); outline-offset: 2px; border-radius: 4px; }
+body { font-feature-settings: 'tnum' off; }
+.coin-chip, .price-tag, .msg-time, .nav-badge, .tiny.muted { font-variant-numeric: tabular-nums; }
+
+h1, h2, h3 { text-wrap: balance; letter-spacing: .01em; }
+h1, h2 { line-height: 1.15; }
+p { text-wrap: pretty; }
+
+a { color: var(--info); text-decoration: none; transition: color var(--transition); }
+a:hover { color: var(--accent-strong); }
+
+/* ---------- cards: depth + hover glow ---------- */
+.card { box-shadow: var(--shadow), inset 0 1px 0 rgba(255,255,255,.04); }
+:root[data-theme="light"] .card { box-shadow: var(--shadow), inset 0 1px 0 rgba(255,255,255,.6); }
+.card.hoverable:hover {
+  transform: translateY(-3px);
+  border-color: rgba(242,182,60,.35);
+  box-shadow: 0 14px 34px rgba(0,0,0,.45), 0 0 22px rgba(242,182,60,.1), inset 0 1px 0 rgba(255,255,255,.05);
+}
+:root[data-theme="light"] .card.hoverable:hover { box-shadow: 0 14px 34px rgba(30,25,5,.14), 0 0 22px rgba(242,182,60,.12), inset 0 1px 0 rgba(255,255,255,.6); }
+.card.hoverable:active { transform: translateY(-1px); transition-duration: 60ms; }
+
+/* ---------- buttons: depth, rings, ghosts ---------- */
+.btn { box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 1px 2px rgba(0,0,0,.25); }
+.btn.ghost:hover { background: rgba(255,255,255,.05); border-color: var(--faint); filter: none; }
+:root[data-theme="light"] .btn.ghost:hover { background: rgba(0,0,0,.05); }
+.btn.ghost { box-shadow: none; }
+.btn.primary {
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.4), inset 0 -2px 0 rgba(120,75,0,.22), 0 4px 14px rgba(242,182,60,.22);
+}
+.btn.primary:hover { box-shadow: inset 0 1px 0 rgba(255,255,255,.4), inset 0 -2px 0 rgba(120,75,0,.22), 0 6px 22px rgba(242,182,60,.38); }
+.btn.danger { box-shadow: inset 0 1px 0 rgba(255,255,255,.22), 0 4px 14px rgba(255,100,112,.2); }
+.btn.danger:hover { box-shadow: inset 0 1px 0 rgba(255,255,255,.22), 0 6px 22px rgba(255,100,112,.36); }
+.btn:focus-visible { outline: 2px solid rgba(242,182,60,.7); outline-offset: 2px; }
+
+/* ---------- inputs: inset depth ---------- */
+.input, .select, .textarea { box-shadow: inset 0 1px 3px rgba(0,0,0,.22); }
+.input:hover:not(:focus), .select:hover:not(:focus), .textarea:hover:not(:focus) { border-color: var(--faint); }
+:root[data-theme="light"] .input, :root[data-theme="light"] .select, :root[data-theme="light"] .textarea { box-shadow: inset 0 1px 2px rgba(0,0,0,.07); }
+.input:focus, .select:focus, .textarea:focus { box-shadow: 0 0 0 3px rgba(242,182,60,.16), inset 0 1px 3px rgba(0,0,0,.15); }
+
+/* ---------- sidebar nav: glow bar + lift ---------- */
+.side-nav-item { border-left: 2px solid transparent; border-radius: 8px 9px 9px 8px; }
+.side-nav-item:hover .ic { opacity: 1; color: var(--accent); }
+.side-nav-item.active {
+  box-shadow: inset 0 0 18px rgba(242,182,60,.06);
+  border-left-color: var(--accent-strong);
+}
+
+/* ---------- topbar: deeper glass ---------- */
+.topbar {
+  background: color-mix(in srgb, var(--bg-2) 74%, transparent);
+  backdrop-filter: blur(14px) saturate(1.25);
+  -webkit-backdrop-filter: blur(14px) saturate(1.25);
+}
+
+/* ---------- scrollbars: slimmer + rounded ---------- */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { border-radius: 99px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background-clip: padding-box; }
+* { scrollbar-width: thin; scrollbar-color: var(--border-hi) transparent; }
+
+/* ---------- modal: deeper glass ---------- */
+.modal-backdrop { background: rgba(3, 5, 9, .78); backdrop-filter: blur(10px) saturate(1.1); -webkit-backdrop-filter: blur(10px) saturate(1.1); }
+.modal { box-shadow: 0 24px 70px rgba(0,0,0,.6), 0 0 0 1px rgba(242,182,60,.06), inset 0 1px 0 rgba(255,255,255,.05); }
+.modal h2 { font-size: 1.05rem; letter-spacing: .02em; }
+
+/* ---------- toasts: colored glow by type ---------- */
+.toast { box-shadow: 0 12px 34px rgba(0,0,0,.5); }
+.toast.success { box-shadow: 0 12px 34px rgba(0,0,0,.5), 0 0 18px rgba(52,224,161,.12); }
+.toast.error { box-shadow: 0 12px 34px rgba(0,0,0,.5), 0 0 18px rgba(255,100,112,.14); }
+
+/* ---------- badges: glowing dot ---------- */
+.badge::before { box-shadow: 0 0 6px currentColor; }
+
+/* ---------- section titles: gold tick ---------- */
+.section-title { display: flex; align-items: center; gap: 7px; }
+.section-title::before { content: ''; width: 3px; height: 12px; border-radius: 2px; background: linear-gradient(180deg, var(--accent-strong), var(--accent)); flex-shrink: 0; opacity: .9; }
+
+/* ---------- game thumbs: zoom + shine on hover ---------- */
+.game-thumb img, .game-thumb .cover-img { transition: transform .35s cubic-bezier(.3,1,.4,1), filter .35s; }
+.card.hoverable:hover .game-thumb img, .card.hoverable:hover .game-thumb .cover-img { transform: scale(1.045); filter: brightness(1.06); }
+.game-thumb::after { transition: opacity .35s; }
+.card.hoverable:hover .game-thumb::after { opacity: .6; }
+
+/* ---------- tabs: thicker pill underline ---------- */
+.tabs { gap: .3rem; }
+.tab { border-bottom-width: 2px; border-radius: 6px 6px 0 0; transition: color var(--transition), border-color var(--transition), background var(--transition); }
+.tab:hover { background: rgba(255,255,255,.03); }
+.tab.active { text-shadow: 0 0 14px rgba(242,182,60,.45); }
+
+/* ---------- progress bars: rounded sheen ---------- */
+.progress { box-shadow: inset 0 1px 2px rgba(0,0,0,.35); }
+.progress > div { box-shadow: 0 0 8px rgba(242,182,60,.35); }
+
+/* ---------- skeletons: keep, but never flash for reduced motion users ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .card.hoverable:hover .game-thumb img, .card.hoverable:hover .game-thumb .cover-img { transform: none; }
+}
