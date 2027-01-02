@@ -333,6 +333,9 @@ window.V4 = (function () {
   function setPanicUrl(u) { set(LS.panicUrl, u || 'https://clever.com/login'); }
 
   // ================= auto behaviors on visibility =================
+  // Auto cover: the moment the tab is hidden the cover goes up, and it STAYS
+  // up when you come back — click anywhere to dismiss. (Auto-hiding it on
+  // return made it pointless: nobody ever saw it.)
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       if (isAutoDisguise()) {
@@ -342,7 +345,12 @@ window.V4 = (function () {
       if (isAutoCover()) showCover();
     } else {
       if (isAutoDisguise()) applyDisguise('none');
-      if (isAutoCover() && !coverManual) hideCover();
+      if (isAutoCover() && coverEl && coverEl.style.display !== 'none') {
+        // keep the cover up — a click dismisses it (coverManual=false)
+        coverManual = false;
+      } else if (isAutoCover()) {
+        showCover();
+      }
     }
   });
 

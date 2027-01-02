@@ -53,19 +53,19 @@ CSPages['notifications'] = async function (el) {
   });
 
   el.querySelector('#clear-all')?.addEventListener('click', async () => {
-    if (!confirm('Delete ALL notifications? This cannot be undone.')) return;
-    // server-side wipe (cloud) + local wipe — both stay in sync
+    if (!(await confirmDialog('Delete ALL notifications? This cannot be undone.'))) return;
+    // 1) server-side wipe (RPC records notifs_cleared_at so sync never re-pulls them)
     if (window.Cloud) {
       const r = await Cloud.clearAllNotifications();
       if (r && r.error) toastError(r.error);
+      // 2) belt & braces: also delete own rows directly (RLS-scoped)
+      try {
+        const sb = await getSupabase();
+        if (sb) await sb.from('notifications').delete().eq('user_id', (await Cloud.profileId()) || session.id);
+      } catch (e) {}
     }
-    for (const n of D.getNotifications(session.id)) {
-      D.deleteNotification(n.id);
-      if (window.Cloud) {
-        const cloudId = String(n.id).replace(/^cn-/, '');
-        if (/^[0-9a-f-]{36}$/i.test(cloudId)) Cloud.deleteNotification(cloudId).catch(() => {});
-      }
-    }
+    // 3) local wipe — every notification row for this user, in one save
+    D.save('notifications', D.getTable('notifications').filter(n => n.user_id !== session.id));
     toastSuccess('All notifications deleted');
     render(el);
     window.dispatchEvent(new Event('coinswap:refresh'));

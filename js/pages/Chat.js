@@ -19,6 +19,17 @@ function chatEsc(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+// short HH:MM for the Discord-style hover timestamp gutter
+function shortTime(ts) {
+  try {
+    const d = new Date(ts);
+    if (isNaN(d)) return '';
+    const p = (x) => String(x).padStart(2, '0');
+    const day = d.toDateString() === new Date().toDateString() ? '' : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ' ';
+    return day + p(d.getHours()) + ':' + p(d.getMinutes());
+  } catch (e) { return ''; }
+}
+
 // render @mentions + @mods as highlighted spans (after escaping)
 function renderMentions(safeText) {
   return safeText.replace(/@([a-zA-Z0-9_]{2,20}|mods)/g, (m, u) =>
@@ -29,13 +40,14 @@ CSPages['chat'] = async function (el) {
   const session = getSessionUser();
   if (!session) { el.innerHTML = '<div class="empty-state">Please log in.</div>'; return; }
   const meProfile = window.EIdentity ? EIdentity.me() : D.getProfileByUser(session.id);
+  const isAdminViewer = window.EIdentity ? EIdentity.isAdmin() : !!(meProfile && meProfile.is_admin);
 
   el.innerHTML = `
     <div class="chat3">
       <aside class="chat3-rail">
         <div class="chat3-rail-head">${icon('chat', 15)} Conversations</div>
         <button class="chat3-space active" data-space="global" id="sp-global">${icon('globe', 15)}<span>Global</span></button>
-        <div class="chat3-rail-section" id="server-section" style="display:none"><div class="chat3-rail-label">Servers</div><div id="server-list"></div>${isOwner() ? `<button class="btn ghost sm" id="new-server" style="width:100%">${icon('plus', 12)} New server</button>` : ''}</div>
+        <div class="chat3-rail-section" id="server-section" style="display:none"><div class="chat3-rail-label">Servers</div><div id="server-list"></div>${isAdminViewer ? `<button class="btn ghost sm" id="new-server" style="width:100%">${icon('plus', 12)} New server</button>` : ''}</div>
         <div class="chat3-rail-section" id="dm-section"><div class="chat3-rail-label">Direct messages</div><div id="dm-list"></div></div>
         <div class="chat3-rail-section"><div class="chat3-rail-label">Groups</div><div id="group-list"></div></div>
         <div class="chat3-rail-section" id="online-now"><div class="chat3-rail-label">Online now</div><div class="tiny muted" style="padding:.2rem 0">Loading…</div></div>
@@ -94,6 +106,14 @@ CSPages['chat'] = async function (el) {
   let profilesCache = {};      // profile id -> profile row (for names/badges)
   let localSeq = 0;
 
+  // is this message mine? (works even before the cloud profile id resolves)
+  function isMine(m) {
+    const sender = m.user_id !== undefined ? m.user_id : m.sender;
+    if (cloudPid && sender === cloudPid) return true;
+    const me = EIdentity ? EIdentity.rawMe() : D.getProfileByUser(session.id);
+    return !!(me && (sender === me.id || sender === me.user_id));
+  }
+
   function isOwner() {
     const me = window.EIdentity ? EIdentity.me() : D.getProfileByUser(session.id);
     return !!(me && me.role === 'owner');
@@ -103,7 +123,6 @@ CSPages['chat'] = async function (el) {
     cloudMode = await Cloud.active();
     if (cloudMode) cloudPid = await Cloud.profileId();
   }
-  const isAdminViewer = window.EIdentity ? EIdentity.isAdmin() : !!(meProfile && meProfile.is_admin);
 
   // ---------- profile cache (names + badges + avatars) ----------
   async function refreshProfiles() {
@@ -131,6 +150,12 @@ CSPages['chat'] = async function (el) {
 
   function nameOf(sender) {
     const idp = window.EIdentity;
+    // own messages never fall back to "Deleted User" even if the profile cache
+    // is mid-sync — use the locally cached profile
+    if (typeof sender === 'string' && sender === cloudPid) {
+      const me = meProfile || D.getProfileByUser(session.id);
+      if (me) return { name: idp ? idp.name(me) : me.username, role: idp ? idp.roleIcon(me, 12) : '', profile: me };
+    }
     const p = typeof sender === 'string' ? profilesCache[sender] : sender;
     if (!p || (!p.username && typeof sender === 'string')) {
       // profile row is gone (deleted account) — show Deleted User
@@ -180,9 +205,10 @@ CSPages['chat'] = async function (el) {
     const div = document.createElement('div');
     div.className = 'chat-msg' + (mine ? ' mine' : '') + (grouped ? ' grouped' : '') + (isNew ? ' msg-new' : '');
     div.dataset.msg = m.id;
+    div.dataset.time = window.chatTime ? chatTime(myTime) : shortTime(myTime);
     div.innerHTML = `${grouped ? '<div class="msg-spacer"></div>' : avatarHtml(nm.profile, 30)}
       <div class="msg-main">
-        ${grouped ? '' : (localStorage.getItem('v5.showNameTags') === '0' ? `<div class="msg-meta"><span class="msg-time">${window.chatTime ? chatTime(myTime) : D.fmtAgo(myTime)}</span> ${edited}</div>` : `<div class="msg-meta"><span class="id-name id-clickable" data-user="${chatEsc(nm.profile ? nm.profile.username : '?')}" title="Open profile">${chatEsc(nm.name)}</span>${nm.role} · <span class="msg-time">${window.chatTime ? chatTime(myTime) : D.fmtAgo(myTime)}</span> ${edited}</div>`)}
+        ${grouped ? '' : (localStorage.getItem('v5.showNameTags') === '0' ? `<div class="msg-meta"><span class="msg-time">${window.chatTime ? chatTime(myTime) : D.fmtAgo(myTime)}</span> ${edited}</div>` : `<div class="msg-meta"><span class="id-name id-clickable ${nm.profile && nm.profile.role && nm.profile.role !== 'member' ? 'role-' + nm.profile.role : ''}" data-user="${chatEsc(nm.profile ? nm.profile.username : '?')}" title="Open profile">${chatEsc(nm.name)}</span>${nm.role} <span class="msg-time">${window.chatTime ? chatTime(myTime) : D.fmtAgo(myTime)}</span> ${edited}</div>`)}
         <div class="msg-body">${rep}${body}${imgsHtml}</div>
         ${reactHtml}
       </div>
@@ -338,7 +364,7 @@ CSPages['chat'] = async function (el) {
       seen.add(m.id);
       msgIndex[m.id] = m;
       if (!msgNodes.has(m.id)) {
-        appendMsg(m, cloudMode ? (m.user_id === cloudPid) : (m.user_id === session.id), false, true);
+        appendMsg(m, isMine(m), false, true);
         added++;
       }
     }
@@ -368,7 +394,7 @@ CSPages['chat'] = async function (el) {
     if (!cached.length) return false;
     for (const m of cached) {
       msgIndex[m.id] = m;
-      appendMsg(m, cloudMode ? (m.user_id === cloudPid || m.sender === cloudPid) : (m.user_id === session.id), false);
+      appendMsg(m, isMine(m), false);
     }
     listEl.scrollTop = listEl.scrollHeight;
     return true;
@@ -384,11 +410,14 @@ CSPages['chat'] = async function (el) {
     const dms = spaces.filter(s => s.kind === 'dm' || s.kind === 'forced');
     const groups = spaces.filter(s => s.kind === 'group');
     const servers = spaces.filter(s => s.kind === 'server');
-    el.querySelector('#server-section').style.display = servers.length ? '' : 'none';
+    el.querySelector('#server-section').style.display = '';
+    // hide the "New server" button when the viewer isn't staff (re-render)
+    const nsBtn = el.querySelector('#new-server');
+    if (nsBtn && !isAdminViewer) nsBtn.remove();
     dmList.innerHTML = dms.map(s => {
-      const other = (s.members || []).find(m2 => m2.username !== meProfile.username && m2.username !== 'Deleted User')
-        || (s.members || []).find(m2 => m2.username === 'Deleted User')
-        || { username: 'Deleted User' };
+      const other = (s.members || []).find(m2 => m2.username && m2.username !== meProfile.username && m2.username !== 'Deleted User')
+        || (s.members || []).find(m2 => m2.username && m2.username !== 'Deleted User')
+        || { username: meProfile.username || 'Conversation' };
       const deleted = other.username === 'Deleted User';
       return `<button class="chat3-space" data-space="${s.id}" ${deleted ? 'title="This account was deleted"' : ''}>${icon('user', 14)}<span style="${deleted ? 'font-style:italic;opacity:.6' : ''}">${chatEsc(other.username)}</span><span class="chat3-close" data-close-space="${s.id}" title="Close conversation" style="margin-left:auto;padding:0 4px;border-radius:6px">${icon('x', 11)}</span></button>`;
     }).join('');
@@ -508,7 +537,7 @@ CSPages['chat'] = async function (el) {
     let added = 0;
     for (const m of fresh) {
       msgIndex[m.id] = m;
-      const mine = m.sender === cloudPid;
+      const mine = isMine(m);
       if (!msgNodes.has(m.id) && !m.deleted) { appendMsg(m, mine, mine, true); added++; }
       else if (m.deleted) removeMsg(m.id);
     }
@@ -527,7 +556,7 @@ CSPages['chat'] = async function (el) {
     if (msgs.length) saveCache(msgs.slice(-120));
     for (const m of msgs) {
       msgIndex[m.id] = m;
-      if (!m.deleted) appendMsg(m, m.sender === cloudPid, false, !msgNodes.has(m.id) && !bootRendered);
+      if (!m.deleted) appendMsg(m, isMine(m), false, !msgNodes.has(m.id) && !bootRendered);
     }
     lastTs = msgs.length ? msgs[msgs.length - 1].created_at : null;
     if (!msgOrder.length) listEl.innerHTML = '<div class="empty-state">No messages yet. Say hi.</div>';
@@ -622,7 +651,7 @@ CSPages['chat'] = async function (el) {
       const m = msgIndex[id];
       if (m) {
         const node = msgNodes.get(id);
-        if (node) { const fresh = buildMsgNode(m, m.user_id === cloudPid || m.sender === cloudPid); node.replaceWith(fresh); msgNodes.set(id, fresh); }
+        if (node) { const fresh = buildMsgNode(m, isMine(m)); node.replaceWith(fresh); msgNodes.set(id, fresh); }
       }
     };
     inp.addEventListener('keydown', (e) => {

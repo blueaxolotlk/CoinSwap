@@ -14,7 +14,8 @@ CSPages['marketplace'] = async function (el) {
     </div>
     <input class="input mb16" id="ml-search" placeholder="Search listings…">
     <div class="grid" id="ml-grid"></div>
-    <div id="ml-manage"></div>`;
+    <div id="ml-manage"></div>
+    <div id="moderate-listings" class="mt16"></div>`;
 
   const grid = el.querySelector('#ml-grid');
   const search = el.querySelector('#ml-search');
@@ -233,7 +234,33 @@ CSPages['marketplace'] = async function (el) {
     }));
   }
   const _baseRenderGrid = renderGrid;
-  renderGrid = function () { _baseRenderGrid(); renderManage(); };
+  renderGrid = function () { _baseRenderGrid(); renderManage(); renderModerate(); };
+
+  // ---------- staff moderation: delete ANY listing (owner/admin) ----------
+  async function renderModerate() {
+    const modBox = el.querySelector('#moderate-listings');
+    if (!modBox) return;
+    const staff = window.EIdentity ? EIdentity.isAdmin() : false;
+    if (!staff || !cloudMode) { modBox.innerHTML = ''; return; }
+    const others = (cloudListings || []).filter(l => l.seller !== myPid && l.status !== 'sold');
+    if (!others.length) { modBox.innerHTML = '<div class="tiny muted">No other listings to moderate.</div>'; return; }
+    modBox.innerHTML = `
+      <div class="section-title">${icon('shield', 12)} Moderate listings</div>
+      <div class="grid">${others.map(l => `
+        <div class="card">
+          <div class="row-between"><h3 style="font-size:.95rem">${EIdentity.escHtml(l.title)}</h3><span class="badge muted">${l.status}</span></div>
+          <div class="tiny muted mb8">by ${EIdentity.escHtml(l.seller_name || 'seller')} · ${l.price} coins</div>
+          <button class="btn danger sm" data-moddel="${l.id}">${icon('x', 12)} Delete listing</button>
+        </div>`).join('')}</div>`;
+    modBox.querySelectorAll('[data-moddel]').forEach(btn => btn.addEventListener('click', async () => {
+      if (!(await confirmDialog('Delete this listing? It belongs to another user — this is staff action.'))) return;
+      const res = await Cloud.deleteListing(btn.dataset.moddel);
+      if (res && res.error) { toastError(res.error); return; }
+      cloudListings = await Cloud.fetchListings();
+      toastSuccess('Listing deleted');
+      renderGrid();
+    }));
+  }
 
   renderGrid();
 };

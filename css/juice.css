@@ -426,3 +426,31 @@ html.reduce-motion #content.page-enter { animation: none; }
 .chat3-messages .msg-body { font-size: .93rem; color: var(--text); }
 .chat3-messages .chat-msg .msg-actions { display: none; }
 .chat3-messages .chat-msg:hover .msg-actions { display: flex; }
+
+/* ============================================================
+   v5.11 — Discord-identical message polish
+   ============================================================ */
+/* left gutter room for the hover timestamp */
+.chat3-messages { padding-left: 66px; }
+.chat3-messages .chat-msg::before {
+  content: attr(data-time);
+  position: absolute; left: -58px; top: 9px;
+  width: 50px; text-align: right;
+  font-size: 10px; color: rgba(255,255,255,.4);
+  opacity: 0; transition: opacity .1s;
+  pointer-events: none; white-space: nowrap;
+}
+.chat3-messages .chat-msg:hover::before { opacity: 1; }
+/* role-colored usernames, Discord style */
+.chat3-messages .msg-meta .id-name.role-owner { color: #ffd257; }
+.chat3-messages .msg-meta .id-name.role-admin { color: #7ab8ff; }
+/* floating action pill, Discord style */
+.chat3-messages .chat-msg .msg-actions {
+  top: -14px; right: 14px;
+  background: var(--card, #141822); border: 1px solid var(--border-hi, rgba(255,255,255,.2));
+  border-radius: 10px; box-shadow: 0 4px 14px rgba(0,0,0,.4);
+}
+.chat3-messages .chat-msg .msg-act { font-size: 13px; }
+/* mention pills pop like Discord */
+.chat3-messages .mention { border-radius: 5px; padding: 0 5px; }
+.chat3-messages .mention:hover { filter: brightness(1.2); }

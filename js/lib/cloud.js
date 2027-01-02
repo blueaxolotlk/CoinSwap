@@ -166,8 +166,11 @@ window.Cloud = {
     }
 
     // notifications: pull recent cloud notifications (deterministic ids = dedupe)
+    // anything created before the user's last "delete all" never comes back
     const { data: notifs } = await sb.from('notifications').select('*').eq('user_id', prof.id).order('ts', { ascending: false }).limit(50);
+    const clearedAt = prof.notifs_cleared_at || null;
     for (const n of (notifs || []).slice().reverse()) {
+      if (clearedAt && new Date(n.ts) <= new Date(clearedAt)) continue;
       if (!D.findRow('notifications', r => r.id === 'cn-' + n.id)) {
         D.insertRow('notifications', { id: 'cn-' + n.id, user_id: u.id, type: n.type, text: n.text, ts: n.ts, read: !!n.read });
       }
@@ -657,15 +660,21 @@ Object.assign(window.Cloud, {
     } catch (e) { return []; }
   },
 
-  // hard delete own (or staff) message rows so they vanish everywhere
+  // hard delete own (or staff) message rows so they vanish everywhere.
+  // RLS silently deletes 0 rows when the message isn't yours — detect that and
+  // report an error so the caller falls back to the staff deletion RPC.
   async chatDeleteHard(msgId, isGlobal) {
     const sb = await this.sb();
     if (isGlobal) {
-      const { error } = await sb.from('messages').delete().eq('id', msgId);
-      return error ? { error: error.message } : { ok: true };
+      const { data, error } = await sb.from('messages').delete({ count: 'exact' }).eq('id', msgId).select('id');
+      if (error) return { error: error.message };
+      if (!data || !data.length) return { error: 'not yours' };
+      return { ok: true };
     }
-    const { error } = await sb.from('chat_msgs').delete().eq('id', msgId);
-    return error ? { error: error.message } : { ok: true };
+    const { data, error } = await sb.from('chat_msgs').delete({ count: 'exact' }).eq('id', msgId).select('id');
+    if (error) return { error: error.message };
+    if (!data || !data.length) return { error: 'not yours' };
+    return { ok: true };
   },
 
   // ---------- playtime / notifications / gifts / features / appeals ----------

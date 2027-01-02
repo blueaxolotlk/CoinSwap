@@ -86,6 +86,7 @@ CSPages['profile'] = async function (el) {
             <button class="btn ghost sm" id="copy-reflink" title="Copy a share link that auto-fills your code on signup">Copy link</button>
           </div>
           <div id="referral-stats" class="tiny muted mb8">Loading referral stats…</div>
+          <div id="ref-milestones" class="mb8"></div>
           <div id="referral-list"></div>
           <div class="field mt8">
             <label>Want a custom code? (owner approval required)</label>
@@ -223,6 +224,19 @@ CSPages['profile'] = async function (el) {
         '<div class="row-between tiny" style="padding:4px 0;border-top:1px solid var(--border)">' +
         '<span>@' + chatEsc(r.username) + (r.active ? ' <span class="badge" style="font-size:.6rem">earning</span>' : ' <span class="tiny muted">(2 weeks over)</span>') + '</span>' +
         '<span class="muted">joined ' + D.fmtAgo(r.joined) + ' · paid you <b style="color:var(--gold)">' + (r.paid || 0) + '</b></span></div>').join('') : '';
+      // milestone track: bonus coins at 5 / 10 / 25 referrals (auto-paid)
+      const MILES = [[5, 500], [10, 2000], [25, 10000]];
+      const refd = stats.total_referred || 0;
+      const nextM = MILES.find(m => refd < m[0]);
+      const mHtml = MILES.map(m => {
+        const hit = refd >= m[0];
+        return '<span class="tiny" style="padding:2px 8px;border-radius:999px;border:1px solid ' + (hit ? 'var(--mint)' : 'var(--border)') + ';color:' + (hit ? 'var(--mint)' : 'var(--muted)') + '">' + (hit ? icon('check', 10) + ' ' : '') + m[0] + ' → ' + m[1] + '</span>';
+      }).join(' ');
+      const prog = nextM
+        ? '<div class="progress-bar mt8" style="height:8px"><div style="width:' + Math.min(100, Math.round(refd / nextM[0] * 100)) + '%"></div></div>' +
+          '<div class="tiny muted mt4">' + (nextM[0] - refd) + ' more referral' + ((nextM[0] - refd) === 1 ? '' : 's') + ' → <b style="color:var(--gold)">+' + nextM[1] + ' coins</b> bonus</div>'
+        : '<div class="tiny mint mt4">All milestones reached — legendary!</div>';
+      el.querySelector('#ref-milestones').innerHTML = '<div class="row" style="gap:6px;flex-wrap:wrap">' + mHtml + '</div>' + prog;
     } else {
       statsEl.textContent = '';
     }
