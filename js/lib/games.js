@@ -4,6 +4,37 @@
 // To add a game: copy an object, change the fields, reload the app.
 // ============================================================
 //
+// BIG FILES: game files over 20MB can't be served by jsDelivr, so they are
+// hosted on Supabase Storage (public bucket). The game shim transparently
+// redirects any request matching these path suffixes to Supabase.
+window.CS_BIG_FILES = [
+  ['/burrito-bison/asmCodeURL1.js', 'https://hwxxwflbvpfimgcmauwl.supabase.co/storage/v1/object/public/gamefiles/burrito-bison/asmCodeURL1.js'],
+  ['/burrito-bison/asmCodeURL2.js', 'https://hwxxwflbvpfimgcmauwl.supabase.co/storage/v1/object/public/gamefiles/burrito-bison/asmCodeURL2.js'],
+  ['/burrito-bison/dataUnityURL1.js', 'https://hwxxwflbvpfimgcmauwl.supabase.co/storage/v1/object/public/gamefiles/burrito-bison/dataUnityURL1.js'],
+  ['/burrito-bison/dataUnityURL2.js', 'https://hwxxwflbvpfimgcmauwl.supabase.co/storage/v1/object/public/gamefiles/burrito-bison/dataUnityURL2.js'],
+  ['/fruit-ninja/Build/fruit.data', 'https://hwxxwflbvpfimgcmauwl.supabase.co/storage/v1/object/public/gamefiles/fruit-ninja/Build/fruit.data'],
+  ['/subway-surfers/Build/Barcelona/subwaySurf14.08.data.unityweb', 'https://hwxxwflbvpfimgcmauwl.supabase.co/storage/v1/object/public/gamefiles/subway-surfers/Build/Barcelona/subwaySurf14.08.data.unityweb'],
+  ['/subway-surfers/Build/Barcelona/subwaySurf14.08.wasm.code.unityweb', 'https://hwxxwflbvpfimgcmauwl.supabase.co/storage/v1/object/public/gamefiles/subway-surfers/Build/Barcelona/subwaySurf14.08.wasm.code.unityweb'],
+  ['/subway-surfers/Build/Beijing_2/Beijing_2.data.unityweb', 'https://hwxxwflbvpfimgcmauwl.supabase.co/storage/v1/object/public/gamefiles/subway-surfers/Build/Beijing_2/Beijing_2.data.unityweb'],
+  ['/subway-surfers/Build/Beijing_2/Beijing_2.wasm.code.unityweb', 'https://hwxxwflbvpfimgcmauwl.supabase.co/storage/v1/object/public/gamefiles/subway-surfers/Build/Beijing_2/Beijing_2.wasm.code.unityweb'],
+  ['/subway-surfers/Build/Berlin/Berlin.data.unityweb', 'https://hwxxwflbvpfimgcmauwl.supabase.co/storage/v1/object/public/gamefiles/subway-surfers/Build/Berlin/Berlin.data.unityweb'],
+  ['/subway-surfers/Build/Berlin/Berlin.wasm.code.unityweb', 'https://hwxxwflbvpfimgcmauwl.supabase.co/storage/v1/object/public/gamefiles/subway-surfers/Build/Berlin/Berlin.wasm.code.unityweb'],
+  ['/subway-surfers/Build/BuenosAires/BuenosAires_1.data.unityweb', 'https://hwxxwflbvpfimgcmauwl.supabase.co/storage/v1/object/public/gamefiles/subway-surfers/Build/BuenosAires/BuenosAires_1.data.unityweb'],
+  ['/subway-surfers/Build/BuenosAires/BuenosAires_1.wasm.code.unityweb', 'https://hwxxwflbvpfimgcmauwl.supabase.co/storage/v1/object/public/gamefiles/subway-surfers/Build/BuenosAires/BuenosAires_1.wasm.code.unityweb'],
+  ['/subway-surfers/Build/Houston/Houston.data.unityweb', 'https://hwxxwflbvpfimgcmauwl.supabase.co/storage/v1/object/public/gamefiles/subway-surfers/Build/Houston/Houston.data.unityweb'],
+  ['/subway-surfers/Build/Houston/Houston.wasm.code.unityweb', 'https://hwxxwflbvpfimgcmauwl.supabase.co/storage/v1/object/public/gamefiles/subway-surfers/Build/Houston/Houston.wasm.code.unityweb'],
+  ['/subway-surfers/Build/Iceland/Iceland_1.data.unityweb', 'https://hwxxwflbvpfimgcmauwl.supabase.co/storage/v1/object/public/gamefiles/subway-surfers/Build/Iceland/Iceland_1.data.unityweb'],
+  ['/subway-surfers/Build/Iceland/Iceland_1.wasm.code.unityweb', 'https://hwxxwflbvpfimgcmauwl.supabase.co/storage/v1/object/public/gamefiles/subway-surfers/Build/Iceland/Iceland_1.wasm.code.unityweb'],
+  ['/subway-surfers/Build/Mexico/Mexico3.data.unityweb', 'https://hwxxwflbvpfimgcmauwl.supabase.co/storage/v1/object/public/gamefiles/subway-surfers/Build/Mexico/Mexico3.data.unityweb'],
+  ['/subway-surfers/Build/Mexico/Mexico3.wasm.code.unityweb', 'https://hwxxwflbvpfimgcmauwl.supabase.co/storage/v1/object/public/gamefiles/subway-surfers/Build/Mexico/Mexico3.wasm.code.unityweb'],
+  ['/subway-surfers/Build/Miami/subway_miami_v1.data.unityweb', 'https://hwxxwflbvpfimgcmauwl.supabase.co/storage/v1/object/public/gamefiles/subway-surfers/Build/Miami/subway_miami_v1.data.unityweb'],
+  ['/subway-surfers/Build/Miami/subway_miami_v1.wasm.code.unityweb', 'https://hwxxwflbvpfimgcmauwl.supabase.co/storage/v1/object/public/gamefiles/subway-surfers/Build/Miami/subway_miami_v1.wasm.code.unityweb'],
+  ['/subway-surfers/Build/SanFrancisco/SanFrancisco.data.unityweb', 'https://hwxxwflbvpfimgcmauwl.supabase.co/storage/v1/object/public/gamefiles/subway-surfers/Build/SanFrancisco/SanFrancisco.data.unityweb'],
+  ['/subway-surfers/Build/SanFrancisco/SanFrancisco.wasm.code.unityweb', 'https://hwxxwflbvpfimgcmauwl.supabase.co/storage/v1/object/public/gamefiles/subway-surfers/Build/SanFrancisco/SanFrancisco.wasm.code.unityweb'],
+  ['/subway-surfers/Build/WinterHoliday/WinterHoliday.data.unityweb', 'https://hwxxwflbvpfimgcmauwl.supabase.co/storage/v1/object/public/gamefiles/subway-surfers/Build/WinterHoliday/WinterHoliday.data.unityweb'],
+  ['/subway-surfers/Build/WinterHoliday/WinterHoliday.wasm.code.unityweb', 'https://hwxxwflbvpfimgcmauwl.supabase.co/storage/v1/object/public/gamefiles/subway-surfers/Build/WinterHoliday/WinterHoliday.wasm.code.unityweb'],
+];
+//
 // FIELDS
 //   id          unique string (never change it after publishing)
 //   name        display name

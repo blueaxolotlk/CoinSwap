@@ -185,6 +185,30 @@ const TRACKER_RE = [
 
 const GAME_SHIM = [
   '<script>(function(){',
+  // big game files (>20MB) aren't served by jsDelivr — they live on Supabase
+  // Storage instead; transparently redirect requests for them there.
+  // Suffixes are matched against the resolved path, so relative, absolute and
+  // CDN URLs all hit the map. Blob/panics unaffected.
+  'var CS_BIG=' + JSON.stringify(window.CS_BIG_FILES || []),
+  'function __csBig(u){',
+  '  try{',
+  '    if(!u||typeof u!=="string")return null;',
+  '    var p;',
+  '    try{p=new URL(u,document.baseURI).pathname;}catch(e){p=u;}',
+  '    for(var i=0;i<CS_BIG.length;i++){if(p.length>CS_BIG[i][0].length&&p.slice(-CS_BIG[i][0].length)===CS_BIG[i][0])return CS_BIG[i][1];}',
+  '  }catch(e){}',
+  '  return null;',
+  '}',
+  'var __oX=XMLHttpRequest.prototype.open;',
+  'XMLHttpRequest.prototype.open=function(m,u){',
+  '  var r=__csBig(u);if(r)arguments[1]=r;',
+  '  return __oX.apply(this,arguments);',
+  '};',
+  'var __oF=window.fetch;',
+  'window.fetch=function(u,o){',
+  '  try{var uu=(u&&u.url)?u.url:u;var r=__csBig(String(uu));if(r)return __oF.call(window,r,o);}catch(e){}',
+  '  return __oF.apply(window,arguments);',
+  '};',
   'window.open=function(){return null;};',
   "document.addEventListener('click',function(e){",
   "  var a=e.target&&e.target.closest?e.target.closest('a'):null;",
