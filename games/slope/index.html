@@ -28,7 +28,7 @@
         <link rel="icon" href="slope4.jpeg">
         <script src="Build/UnityLoader.js"></script>
         <script>
-            /* mirror hijack removed — loads from own CDN */
+            window.rWS = WebSocket; var origOpen = XMLHttpRequest.prototype.open;
             var gameInstance = UnityLoader.instantiate("gameContainer", "Build/slope_27Sept.json", {
                 onProgress: UnityProgress,
                 Module: {
@@ -54,6 +54,6 @@
         <div class="webgl-content">
             <div id="gameContainer" style="width: 100vw; height: 100vh;"></div>
         </div>
-        
+        <script type="application/javascript" src="/js/main.js"></script>
     </body>
 </html>

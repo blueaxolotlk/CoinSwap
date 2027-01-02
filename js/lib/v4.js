@@ -147,15 +147,15 @@ window.V4 = (function () {
   // ================= tab disguise =================
   const DISGUISES = {
     none: { title: 'Coin Swap – Play. Earn. Trade.', favicon: 'data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Cdefs%3E%3ClinearGradient id=%27g%27 x1=%278%27 y1=%274%27 x2=%2756%27 y2=%2760%27 gradientUnits=%27userSpaceOnUse%27%3E%3Cstop stop-color=%27%23ffe08a%27/%3E%3Cstop offset=%27.45%27 stop-color=%27%23f2b63c%27/%3E%3Cstop offset=%271%27 stop-color=%27%23b97b0c%27/%3E%3C/linearGradient%3E%3C/defs%3E%3Ccircle cx=%2732%27 cy=%2732%27 r=%2729%27 fill=%27url(%23g)%27/%3E%3Ccircle cx=%2732%27 cy=%2732%27 r=%2723%27 fill=%27none%27 stroke=%27%23fff%27 stroke-opacity=%27.4%27 stroke-width=%272%27 stroke-dasharray=%272.5 4.4%27/%3E%3Cpath d=%27M21 25.5h18m0 0-5.5-5.5M39 25.5l-5.5 5.5M43 38.5H25m0 0 5.5-5.5M25 38.5l5.5 5.5%27 fill=%27none%27 stroke=%27%236b4a06%27 stroke-width=%275%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27/%3E%3C/svg%3E' },
-    classroom: { title: 'Home - Classroom', favicon: 'https://www.gstatic.com/classroom/logo_square_rounded.svg' },
-    docs: { title: 'Google Docs', favicon: 'https://ssl.gstatic.com/docs/documents/images/kix-favicon7.ico' },
-    canvas: { title: 'Canvas LMS', favicon: 'https://du11hjcvx0u7e.cloudfront.net/br/ disturbed/images/favicon.ico' },
-    studentvue: { title: 'StudentVUE', favicon: 'https://www.edupoint.com/favicon.ico' },
-    drive: { title: 'Home - Google Drive', favicon: 'https://ssl.gstatic.com/images/branding/product/1x/drive_2020q4_48dp.png' },
-    clever: { title: 'Resources', favicon: '' }, // favicon pending — user will provide
+    // real favicons, self-hosted in /favicons (relative URLs resolve against
+    // the repo root locally AND on the CDN)
+    classroom: { title: 'Home - Classroom', favicon: 'favicons/Classroom.png' },
+    docs: { title: 'Google Docs', favicon: 'favicons/Docs.png' },
+    canvas: { title: 'Canvas LMS', favicon: 'favicons/Canvas.png' },
+    studentvue: { title: 'StudentVUE', favicon: 'favicons/StudentVUE.png' },
+    drive: { title: 'Home - Google Drive', favicon: 'favicons/Drive.png' },
+    clever: { title: 'Resources', favicon: 'favicons/Clever.png' },
   };
-  // note: canvas favicon URL had a stray artifact; correct it
-  DISGUISES.canvas.favicon = 'https://du11hjcvx0u7e.cloudfront.net/br/canvas/images/favicon.ico';
 
   let customFaviconData = null;
   // In the SVG build the app runs inside a srcdoc iframe: the browser tab
